@@ -1,8 +1,9 @@
 import { q, brl, num, dataBR, NOMES_ESTRATEGIA, type Modalidade } from "@/lib/db";
 import { Balls } from "./Balls";
 import Link from "next/link";
+import { Carteira } from "./Carteira";
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 
 function evPill(v: number | null | undefined) {
   if (v == null) return <span className="pill">sem dado</span>;
@@ -26,8 +27,10 @@ export default async function Painel() {
 
   return (
     <>
-      <h1>Painel do próximo sorteio</h1>
+      <h1>Painel</h1>
       <p className="sub">Previsões são gravadas automaticamente antes de cada sorteio e conferidas quando o resultado sai. Nada aqui depende de você abrir o sistema.</p>
+      <Carteira mods={mods} />
+      <h2>Todas as modalidades</h2>
       {semDados && <div className="note warn">Aguardando a primeira importação de resultados. Assim que a ponte com a Caixa estiver ativa, este painel se preenche sozinho.</div>}
       <div className="grid">
         {mods.map((m) => {

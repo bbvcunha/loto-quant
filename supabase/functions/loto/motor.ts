@@ -252,3 +252,27 @@ export function caminhar(
   const aoVivo = proximoAlvo && draws.length >= WARMUP ? gerar(proximoAlvo) : [];
   return { backtest, aoVivo };
 }
+
+// ---------- Bilhetes para apostar (todos distintos) ----------
+// A escolha dos números não muda a chance de acertar; o filtro anti-divisão
+// reduz a chance de dividir o prêmio com a multidão.
+export function gerarBilhetes(mod: Mod, n: number, semente: string): { dezenas: number[]; trevos: number[] | null }[] {
+  const rnd = mulberry32(hashStr(semente));
+  const N = mod.num_max - mod.num_min + 1;
+  const e = new Estado(N);
+  const anti = mod.tipo === "padrao" && N >= 50 && mod.k_aposta <= 10;
+  const out: { dezenas: number[]; trevos: number[] | null }[] = [];
+  const vistos = new Set<string>();
+  for (let t = 0; out.length < n && t < n * 50; t++) {
+    let d: number[];
+    if (mod.tipo === "colunas") d = Array.from({ length: 7 }, () => Math.floor(rnd() * 10));
+    else d = escolher(e, anti ? "anti_divisao" : "aleatorio", mod.k_aposta, rnd, mod.num_min, false)
+      .map((i) => i + mod.num_min).sort((a, b) => a - b);
+    const tr = mod.slug === "maismilionaria" ? amostra(6, 2, rnd).map((i) => i + 1).sort((a, b) => a - b) : null;
+    const chave = d.join(",") + "|" + (tr ?? []).join(",");
+    if (vistos.has(chave)) continue;
+    vistos.add(chave);
+    out.push({ dezenas: d, trevos: tr });
+  }
+  return out;
+}

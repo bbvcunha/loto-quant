@@ -32,7 +32,9 @@ export function probFaixa(m: ModEV, label: string): number | null {
   return p;
 }
 
-export function calcularEV(m: ModEV, premio: number | null, rateio: Faixa[] | null) {
+// fatorVendas: quanto o volume de apostas deve crescer até o sorteio-alvo (>= 1).
+// Versão conservadora: vendas crescem na proporção do prêmio (prêmio alvo / prêmio do último sorteio).
+export function calcularEV(m: ModEV, premio: number | null, rateio: Faixa[] | null, fatorVendas = 1) {
   const faixas = (rateio ?? [])
     .map((f) => ({ ...f, p: probFaixa(m, f.label) }))
     .filter((f) => f.p && f.p > 0 && f.winners > 0) as (Faixa & { p: number })[];
@@ -56,7 +58,12 @@ export function calcularEV(m: ModEV, premio: number | null, rateio: Faixa[] | nu
     vistos.add(f.label);
     evSec += p * f.value;
   }
+  const lambdaC = lambda != null ? lambda * fatorVendas : null;
+  const fatiaC = lambdaC && lambdaC > 1e-9 ? (1 - Math.exp(-lambdaC)) / lambdaC : 1;
+  const evJackC = premio ? premio * 0.7 * m.p_jackpot * fatiaC : null;
   return {
+    ev_conservador: evJackC != null ? (evJackC + evSec) / m.preco : null,
+    fator_vendas: fatorVendas,
     prob_jackpot: m.p_jackpot,
     apostas_estimadas: apostas ? Math.round(apostas) : null,
     lambda_ganhadores: lambda,

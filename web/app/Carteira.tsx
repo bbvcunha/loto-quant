@@ -1,0 +1,66 @@
+import { q, brl, num, dataBR, type Modalidade } from "@/lib/db";
+import { lerPreferencias } from "@/lib/admin";
+import { salvarOrcamento, testarAviso } from "./actions";
+import { Balls } from "./Balls";
+
+export async function Carteira({ mods }: { mods: Modalidade[] }) {
+  const [prefs, recs] = await Promise.all([
+    lerPreferencias(),
+    q("recomendacoes?select=*&ativa=eq.true&avaliado_em=is.null&order=atualizado_em.desc&limit=1", 0),
+  ]);
+  const rec = recs[0];
+  const m = rec ? mods.find((x) => x.slug === rec.modalidade) : null;
+  const orc = prefs?.orcamento ?? "50";
+  const minimo = prefs?.alerta_minimo ?? "1";
+  return (
+    <div className="card" style={{ marginBottom: 18, borderColor: rec?.jogar ? "var(--accent)" : undefined }}>
+      <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+        <div>
+          <h3 style={{ margin: 0 }}>Sua carteira</h3>
+          <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>O sistema escolhe, de hora em hora, a melhor forma de usar este valor e te avisa quando valer a pena.</p>
+        </div>
+        <form action={salvarOrcamento} className="row" style={{ gap: 8 }}>
+          <label className="muted" style={{ fontSize: 12 }}>Valor por aposta (R$)
+            <input name="orcamento" defaultValue={num(Number(orc), 2)} inputMode="decimal" className="inp" />
+          </label>
+          <label className="muted" style={{ fontSize: 12 }}>Avisar a partir de (R$ por R$ 1)
+            <input name="alerta_minimo" defaultValue={num(Number(minimo), 2)} inputMode="decimal" className="inp" style={{ width: 90 }} />
+          </label>
+          <button className="btn" type="submit">Salvar</button>
+        </form>
+      </div>
+
+      {rec && m ? (
+        <>
+          <div className="row" style={{ margin: "14px 0 8px", gap: 14 }}>
+            {rec.jogar ? <span className="pill good" style={{ fontSize: 13 }}>APOSTAR</span> : <span className="pill bad" style={{ fontSize: 13 }}>NÃO APOSTAR</span>}
+            <b>{m.nome} · concurso {rec.concurso_alvo} · {dataBR(rec.data_sorteio)}</b>
+            <span className="muted">{rec.n_apostas} bilhetes de {brl(Number(rec.preco), 2)} = {brl(Number(rec.custo), 2)}</span>
+            <span className="muted">Retorno conservador: <b style={{ color: rec.jogar ? "var(--accent)" : "var(--bad)" }}>R$ {num(rec.ev_conservador, 2)}</b> por R$ 1</span>
+          </div>
+          <p style={{ margin: "0 0 10px", fontSize: 13.5 }}>{rec.motivo}</p>
+          <details>
+            <summary className="muted" style={{ cursor: "pointer", fontSize: 13 }}>{rec.jogar ? "Ver os bilhetes para apostar" : "Ver os bilhetes que seriam jogados (acompanhamento)"}</summary>
+            <div className="bilhetes">
+              {(rec.bilhetes as any[]).map((b, i) => (
+                <div key={i} className="row" style={{ gap: 8 }}><span className="muted mono" style={{ width: 26, fontSize: 12 }}>{String(i + 1).padStart(2, "0")}</span><Balls nums={b.dezenas} slug={m.slug} trevos={b.trevos} /></div>
+              ))}
+            </div>
+          </details>
+        </>
+      ) : (
+        <p className="muted">Calculando a primeira carteira…</p>
+      )}
+
+      <details style={{ marginTop: 12 }}>
+        <summary className="muted" style={{ cursor: "pointer", fontSize: 13 }}>Como receber o aviso no celular</summary>
+        <ol style={{ fontSize: 13.5, lineHeight: 1.7, margin: "8px 0" }}>
+          <li>Instale o app gratuito <b>ntfy</b> (App Store ou Google Play). Não precisa criar conta.</li>
+          <li>Toque em <b>+</b> e assine o tópico: <code className="mono" style={{ background: "var(--panel2)", padding: "2px 6px", borderRadius: 4 }}>{prefs?.ntfy_topico ?? "—"}</code></li>
+          <li>Pronto. Você recebe um aviso quando houver uma carteira acima do seu mínimo, e outro se um bilhete indicado for premiado.</li>
+        </ol>
+        <form action={testarAviso}><button className="btn ghost" type="submit">Enviar aviso de teste</button></form>
+      </details>
+    </div>
+  );
+}

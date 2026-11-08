@@ -1,84 +1,86 @@
-import { q, num, dataBR, NOMES_ESTRATEGIA, type Modalidade } from "@/lib/db";
+import { q, brl, num, dataBR, type Modalidade } from "@/lib/db";
 import { Balls } from "../Balls";
 import { Tabs } from "../Tabs";
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 
 export default async function Historico({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const sp = await searchParams;
-  const mods = await q<Modalidade>("modalidades?select=*&order=ordem");
-  const m = sp.m ?? "megasena";
-  const origem = sp.o === "backtest" ? "backtest" : "ao_vivo";
-  const mod = mods.find((x) => x.slug === m);
-
-  const [aval, pend] = await Promise.all([
-    q(`mv_avaliacoes?select=*&modalidade=eq.${m}&origem=eq.${origem}&order=concurso_alvo.desc,estrategia&limit=${origem === "ao_vivo" ? 400 : 140}`),
-    origem === "ao_vivo"
-      ? q(`previsoes?select=concurso_alvo,estrategia,dezenas,trevos,gerado_em,detalhes&modalidade=eq.${m}&origem=eq.ao_vivo&order=concurso_alvo.desc&limit=40`)
-      : Promise.resolve([]),
+  const filtro = sp.f === "todas" ? "todas" : "jogar";
+  const [mods, recs] = await Promise.all([
+    q<Modalidade>("modalidades?select=*&order=ordem"),
+    q(`recomendacoes?select=*&ativa=eq.true${filtro === "jogar" ? "&jogar=eq.true" : ""}&order=data_sorteio.desc,concurso_alvo.desc&limit=100`, 0),
   ]);
-  const avaliados = new Set(aval.map((a: any) => a.concurso_alvo));
-  const pendentes = pend.filter((p: any) => !avaliados.has(p.concurso_alvo));
+  // Resultado oficial de cada concurso indicado
+  const chaves = recs.map((r: any) => `and(modalidade.eq.${r.modalidade},concurso.eq.${r.concurso_alvo})`);
+  const res = chaves.length ? await q(`concursos?select=modalidade,concurso,dezenas,dezenas_2,trevos&or=(${chaves.join(",")})`, 0) : [];
+  const resultado = (r: any) => res.find((c: any) => c.modalidade === r.modalidade && c.concurso === r.concurso_alvo);
 
-  const porConc = new Map<number, any[]>();
-  for (const a of aval) {
-    if (!porConc.has(a.concurso_alvo)) porConc.set(a.concurso_alvo, []);
-    porConc.get(a.concurso_alvo)!.push(a);
-  }
+  const avaliadas = recs.filter((r: any) => r.avaliado_em);
+  const gasto = avaliadas.reduce((a: number, r: any) => a + Number(r.custo), 0);
+  const ganho = avaliadas.reduce((a: number, r: any) => a + Number(r.premio_total ?? 0), 0);
 
   return (
     <>
       <h1>Previsto × Saiu</h1>
-      <p className="sub">Cada linha é uma previsão. <b>Ao vivo</b> = gravada antes do sorteio, congelada, impossível de editar depois. <b>Backtest</b> = a mesma regra aplicada ao passado, usando só dados anteriores a cada concurso.</p>
-      <Tabs items={mods.map((x) => ({ k: x.slug, label: x.nome }))} current={m} base="/historico" param="m" extra={{ o: origem }} />
-      <Tabs items={[{ k: "ao_vivo", label: "Ao vivo (registro real)" }, { k: "backtest", label: "Backtest (últimos 20 concursos)" }]} current={origem} base="/historico" param="o" extra={{ m }} />
+      <p className="sub">Somente as carteiras que o sistema indicou para o seu valor de aposta, conferidas automaticamente quando o resultado sai. O registro é feito antes do sorteio.</p>
+      <Tabs items={[{ k: "jogar", label: "Indicadas para apostar (retorno ≥ mínimo)" }, { k: "todas", label: "Todas as indicações do dia (inclui \"não apostar\")" }]} current={filtro} base="/historico" param="f" />
 
-      {pendentes.length > 0 && (
-        <>
-          <h2>Aguardando sorteio</h2>
-          <div className="card scroll">
-            <table>
-              <thead><tr><th>Concurso</th><th>Estratégia</th><th>Previsto</th><th>Gravado em</th></tr></thead>
-              <tbody>
-                {pendentes.map((p: any) => (
-                  <tr key={p.concurso_alvo + p.estrategia} className={p.estrategia === "adaptativo" ? "hl" : ""}>
-                    <td className="mono">{p.concurso_alvo}</td>
-                    <td className="strat">{NOMES_ESTRATEGIA[p.estrategia]}</td>
-                    <td><Balls nums={p.dezenas} slug={m} trevos={p.trevos} /></td>
-                    <td className="muted">{new Date(p.gerado_em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
+      <div className="row" style={{ gap: 12, marginBottom: 18 }}>
+        <div className="stat"><b>{avaliadas.length}</b><span>carteiras conferidas</span></div>
+        <div className="stat"><b>{brl(gasto, 2)}</b><span>teria apostado</span></div>
+        <div className="stat"><b>{brl(ganho, 2)}</b><span>teria recebido em prêmios</span></div>
+        <div className="stat"><b style={{ color: ganho - gasto >= 0 ? "var(--accent)" : "var(--bad)" }}>{brl(ganho - gasto, 2)}</b><span>saldo acumulado</span></div>
+      </div>
+
+      {recs.length === 0 && (
+        <div className="note">
+          {filtro === "jogar"
+            ? <>Nenhuma carteira foi indicada para apostar até agora: nenhuma modalidade passou do seu retorno mínimo. Isso é o esperado na maior parte do tempo. Veja a aba <b>Todas as indicações</b> para acompanhar o que seria jogado mesmo assim.</>
+            : "Ainda não há indicações registradas."}
+        </div>
       )}
 
-      <h2>Conferidos</h2>
-      {porConc.size === 0 && <div className="note">{origem === "ao_vivo" ? "Ainda não há previsões ao vivo conferidas para esta modalidade. A primeira aparece depois do próximo sorteio." : "Backtest ainda não calculado."}</div>}
-      {[...porConc.entries()].map(([conc, rows]) => (
-        <div className="card scroll" key={conc} style={{ marginBottom: 12 }}>
-          <div className="row" style={{ justifyContent: "space-between", marginBottom: 6 }}>
-            <div><b>Concurso {conc}</b> <span className="muted">· {dataBR(rows[0].data_sorteio)}</span></div>
-            <div className="row"><span className="muted" style={{ fontSize: 12 }}>Saiu:</span> <Balls nums={rows[0].sorteadas} slug={m} trevos={rows[0].trevos_sorteados} res />
-              {rows[0].sorteadas_2 && <><span className="muted" style={{ fontSize: 12 }}>2º:</span><Balls nums={rows[0].sorteadas_2} slug={m} res /></>}
+      {recs.map((r: any) => {
+        const m = mods.find((x) => x.slug === r.modalidade)!;
+        const c = resultado(r);
+        const melhor = r.resultado ? Math.max(...r.resultado.map((x: any) => x.acertos)) : null;
+        return (
+          <div className="card scroll" key={r.id} style={{ marginBottom: 12, borderColor: r.jogar ? "var(--accent)" : undefined }}>
+            <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
+              <div className="row" style={{ gap: 10 }}>
+                {r.jogar ? <span className="pill good">APOSTAR</span> : <span className="pill">acompanhamento</span>}
+                <b>{m.nome} · concurso {r.concurso_alvo}</b><span className="muted">{dataBR(r.data_sorteio)}</span>
+              </div>
+              <div className="row muted" style={{ gap: 14, fontSize: 13 }}>
+                <span>{r.n_apostas} bilhetes · {brl(Number(r.custo), 2)}</span>
+                <span>retorno indicado R$ {num(r.ev_conservador, 2)}</span>
+                {r.avaliado_em
+                  ? <span style={{ color: Number(r.premio_total) > 0 ? "var(--accent)" : undefined }}>prêmios {brl(Number(r.premio_total), 2)} · melhor bilhete {melhor} acertos</span>
+                  : <span className="pill mid">aguardando sorteio</span>}
+              </div>
             </div>
+            {c && <div className="row" style={{ marginBottom: 8 }}><span className="muted" style={{ fontSize: 12 }}>Saiu:</span><Balls nums={c.dezenas} slug={m.slug} trevos={c.trevos} res />{c.dezenas_2 && <><span className="muted" style={{ fontSize: 12 }}>2º sorteio:</span><Balls nums={c.dezenas_2} slug={m.slug} res /></>}</div>}
+            <details open={!!r.avaliado_em && Number(r.premio_total) > 0}>
+              <summary className="muted" style={{ cursor: "pointer", fontSize: 13 }}>Bilhetes</summary>
+              <table className="mini"><tbody>
+                {(r.bilhetes as any[]).map((b, i) => {
+                  const x = r.resultado?.[i];
+                  return (
+                    <tr key={i}>
+                      <td className="mono muted" style={{ width: 30 }}>{String(i + 1).padStart(2, "0")}</td>
+                      <td><Balls nums={b.dezenas} slug={m.slug} hits={c ? c.dezenas : null} trevos={b.trevos} trevosHits={c?.trevos} /></td>
+                      <td className="n">{x ? `${x.acertos}${x.acertos_2 != null ? ` / ${x.acertos_2}` : ""} acertos` : ""}</td>
+                      <td className="n">{x && x.premio > 0 ? <span className="pill good">{brl(x.premio, 2)}</span> : ""}</td>
+                    </tr>
+                  );
+                })}
+              </tbody></table>
+            </details>
           </div>
-          <table className="mini">
-            <tbody>
-              {rows.map((a: any) => (
-                <tr key={a.estrategia} className={a.estrategia === "adaptativo" ? "hl" : ""}>
-                  <td className="strat">{NOMES_ESTRATEGIA[a.estrategia]}</td>
-                  <td><Balls nums={a.previstas} slug={m} hits={a.sorteadas} trevos={a.trevos_previstos} trevosHits={a.trevos_sorteados} /></td>
-                  <td className="n">{a.acertos}{a.acertos_2 != null ? ` / ${a.acertos_2}` : ""} acerto{a.acertos === 1 ? "" : "s"}{a.acertos_trevos != null ? ` + ${a.acertos_trevos}♣` : ""}</td>
-                  <td className="n">{a.premiado ? <span className="pill good">premiado</span> : <span className="muted">acaso {num(a.esperado, 2)}</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ))}
-      {mod && <footer>Acertos esperados por puro acaso em {mod.nome} (aposta mínima): {num(mod.acertos_esperados, 2)} por jogo.</footer>}
+        );
+      })}
+      <footer>Quando o sistema troca de indicação antes do sorteio (porque outra modalidade ficou melhor), a indicação anterior sai desta lista, a não ser que você já tenha sido avisado para apostar nela.</footer>
     </>
   );
 }

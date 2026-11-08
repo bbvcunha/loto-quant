@@ -6,7 +6,7 @@ const headers = { apikey: KEY, Authorization: `Bearer ${KEY}` };
 
 export async function q<T = any>(path: string, revalidate = 60): Promise<T[]> {
   try {
-    const r = await fetch(`${URL}/rest/v1/${path}`, { headers, next: { revalidate } });
+    const r = await fetch(`${URL}/rest/v1/${path}`, { headers, next: { revalidate }, signal: AbortSignal.timeout(8000) });
     if (!r.ok) return [];
     return (await r.json()) as T[];
   } catch {
@@ -21,6 +21,7 @@ export async function rpc<T = any>(fn: string, args: Record<string, unknown>, re
       headers: { ...headers, "content-type": "application/json" },
       body: JSON.stringify(args),
       next: { revalidate },
+      signal: AbortSignal.timeout(8000),
     });
     if (!r.ok) return [];
     return (await r.json()) as T[];

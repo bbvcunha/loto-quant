@@ -1,0 +1,16 @@
+import { gerarBilhetes } from "../supabase/functions/loto/motor.ts";
+import { conferir } from "../supabase/functions/loto/premios.ts";
+import { calcularEV } from "../supabase/functions/loto/ev.ts";
+const mega:any={slug:"megasena",tipo:"padrao",num_min:1,num_max:60,k_sorteio:6,k_aposta:6};
+const b=gerarBilhetes(mega,8,"megasena|3084|50");
+console.log("mega",b.map(x=>x.dezenas.join("-")), "distintos", new Set(b.map(x=>x.dezenas.join())).size, "iguais com mesma semente", JSON.stringify(b)===JSON.stringify(gerarBilhetes(mega,8,"megasena|3084|50")));
+console.log("super7",gerarBilhetes({slug:"supersete",tipo:"colunas",num_min:0,num_max:9,k_sorteio:7,k_aposta:7} as any,3,"x").map(x=>x.dezenas.join("")));
+console.log("+mil",gerarBilhetes({slug:"maismilionaria",tipo:"padrao",num_min:1,num_max:50,k_sorteio:6,k_aposta:6} as any,2,"y"));
+const rateioMega=[{label:"6 acertos",winners:0,value:0},{label:"5 acertos",winners:203,value:23138.67},{label:"4 acertos",winners:13143,value:510.55}];
+console.log(conferir("megasena",{dezenas:[4,13,23,28,1,2],trevos:null},{dezenas:[4,13,23,28,41,58],dezenas_2:null,trevos:null,rateio:rateioMega},4,6));
+const rMil=[{label:"6 acertos + 2 trevos",winners:0,value:0},{label:"4 acertos + 1 ou nenhum trevo",winners:935,value:132.24},{label:"3 acertos + 1 trevo",winners:9946,value:24},{label:"2 acertos + 1 trevo",winners:72911,value:6}];
+console.log(conferir("maismilionaria",{dezenas:[1,15,21,5,6,7],trevos:[3,5]},{dezenas:[1,15,21,32,34,41],dezenas_2:null,trevos:[3,4],rateio:rMil},3,6));
+const rDupla=[{label:"6 acertos",winners:0,value:0},{label:"3 acertos",winners:20738,value:3.03},{label:"6 acertos",winners:1,value:121252.46},{label:"4 acertos",winners:1073,value:117.4},{label:"3 acertos",winners:20614,value:3.05}];
+console.log(conferir("duplasena",{dezenas:[10,19,20,12,22,25],trevos:null},{dezenas:[10,19,20,33,35,46],dezenas_2:[10,12,22,25,38,41],trevos:null,rateio:rDupla},3,6));
+const ev=calcularEV({slug:"megasena",tipo:"padrao",universo:60,k_sorteio:6,k_aposta:6,preco:6,p_jackpot:1/50063860},230e6,rateioMega,3);
+console.log("ev normal",ev.detalhes.ev_total_por_real.toFixed(3),"conservador (vendas x3)",ev.ev_conservador!.toFixed(3));

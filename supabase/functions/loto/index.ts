@@ -4,6 +4,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { relay, deApi, deLinhaPlanilha, type Concurso } from "./caixa.ts";
 import { caminhar, VERSAO, type Mod, type Draw } from "./motor.ts";
 import { calcularEV } from "./ev.ts";
+import { recomendar, avisar } from "./recomendar.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -132,9 +133,14 @@ async function prever(slug: string, refazerBacktest = false) {
   }
 
   // EV do próximo concurso
-  const { data: ultimo } = await sb.from("concursos").select("rateio,valor_estimado_proximo")
-    .eq("modalidade", slug).order("concurso", { ascending: false }).limit(1).single();
-  const ev = calcularEV(mod as any, ultimo?.valor_estimado_proximo ?? null, ultimo?.rateio ?? null);
+  const { data: ult2 } = await sb.from("concursos").select("rateio,valor_estimado_proximo")
+    .eq("modalidade", slug).order("concurso", { ascending: false }).limit(2);
+  const ultimo = ult2?.[0];
+  // Prêmio em jogo no último sorteio = estimativa publicada no concurso anterior a ele
+  const premioUltimoSorteio = Number(ult2?.[1]?.valor_estimado_proximo ?? 0);
+  const premioAlvo = Number(ultimo?.valor_estimado_proximo ?? 0);
+  const fatorVendas = premioUltimoSorteio > 0 && premioAlvo > 0 ? Math.min(10, Math.max(1, premioAlvo / premioUltimoSorteio)) : 1;
+  const ev = calcularEV(mod as any, ultimo?.valor_estimado_proximo ?? null, ultimo?.rateio ?? null, fatorVendas);
   await sb.from("ev_snapshots").upsert({
     modalidade: slug, concurso_alvo: alvo, data_sorteio: prox.data_proximo,
     premio_estimado: ultimo?.valor_estimado_proximo ?? null, ...ev, calculado_em: new Date().toISOString(),
@@ -157,6 +163,8 @@ Deno.serve(async (req) => {
     if (acao === "sync") resumo = await sync();
     else if (acao === "importar") resumo = await importar(mod);
     else if (acao === "prever") resumo = await prever(mod, !!body.refazer);
+    else if (acao === "recomendar") resumo = await recomendar(sb, c);
+    else if (acao === "aviso_teste") resumo = { enviado: await avisar(c, "Loto Quant: teste de aviso", "Se você recebeu isto, os avisos de aposta indicada estão funcionando.", ["white_check_mark"], 3) };
     else if (acao === "ping") resumo = await relay(c.relay_url, c.relay_token, { action: "ping" });
     else throw new Error("ação desconhecida");
     await sb.from("execucoes").insert({ acao: `${acao}${mod ? ":" + mod : ""}`, ok: true, resumo, duracao_ms: Date.now() - t0 });

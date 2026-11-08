@@ -88,7 +88,25 @@ export default async function Placar({ searchParams }: { searchParams: Promise<R
   return (
     <>
       <h1>Placar & Aprendizado</h1>
-      <p className="sub">Toda estratégia é comparada com o acaso. Uma ideia só vira "sinal" se superar o aleatório com folga estatística (z ≥ 3) num volume grande de concursos.</p>
+      <p className="sub">Aqui o sistema testa, sem parar, se existe alguma forma de escolher números que acerte mais do que o puro acaso.</p>
+
+      <div className="card" style={{ marginBottom: 18 }}>
+        <h3 style={{ margin: "0 0 8px" }}>Como o aprendizado funciona</h3>
+        <ol className="passos">
+          <li><b>Antes de cada sorteio</b>, 7 estratégias escolhem números, cada uma com uma lógica diferente (quentes, atrasadas, ciclo, o score da planilha antiga, anti-divisão, aleatório e adaptativo). As escolhas ficam gravadas e não podem ser alteradas.</li>
+          <li><b>Depois do sorteio</b>, cada escolha é conferida e entra na conta da sua estratégia.</li>
+          <li><b>O aleatório é a régua.</b> Ele escolhe números ao acaso; qualquer estratégia que não o supere com folga não tem poder de previsão, por mais lógica que pareça.</li>
+          <li><b>O adaptativo aprende.</b> Antes de cada concurso ele olha o desempenho dos últimos 100 concursos de cada estratégia e copia a líder. Se surgir um padrão real, ele o captura sozinho; se ficar colado ao aleatório, é sinal de que não há padrão a capturar.</li>
+          <li><b>O veredito é estatístico.</b> O índice <b>z</b> mede se a diferença para o acaso é real ou sorte. Só z ≥ 3 conta como sinal, porque com 7 estratégias × 9 modalidades alguns z entre 2 e 3 aparecem por pura sorte (veja o próprio aleatório).</li>
+        </ol>
+        <div className="row" style={{ gap: 12, marginTop: 6 }}>
+          <div className="stat"><b>Automático</b><span>nenhuma ação sua é necessária</span></div>
+          <div className="stat"><b>De hora em hora</b><span>resultados, previsões e conferência</span></div>
+          <div className="stat"><b>:45 de cada hora</b><span>este placar é recalculado</span></div>
+        </div>
+        <p className="muted" style={{ fontSize: 13, margin: "12px 0 0" }}>Duas tabelas: o <b>registro real</b> (previsões gravadas antes do sorteio, a partir de 08/11/2026, que cresce a cada concurso) e o <b>backtest</b> (a mesma regra aplicada a todo o histórico, usando só os dados anteriores a cada concurso). Se uma estratégia brilhar no backtest mas não no registro real, foi sorte.</p>
+      </div>
+
       <Tabs items={mods.map((x) => ({ k: x.slug, label: x.nome }))} current={m} base="/placar" param="m" />
 
       <h2>Registro real (previsões gravadas antes do sorteio)</h2>
@@ -98,14 +116,9 @@ export default async function Placar({ searchParams }: { searchParams: Promise<R
       <TabelaPlacar rows={bt} />
 
       <h2>Evolução: desvio médio móvel (50 concursos) em relação ao acaso</h2>
+      <p className="muted" style={{ fontSize: 13, marginTop: -4 }}>Linha acima de zero = acertando mais que o acaso naquele período. Dentro da faixa cinza = flutuação normal. Uma estratégia com poder real ficaria consistentemente acima da faixa.</p>
       <Grafico serie={serie} banda={banda} />
 
-      <div className="note">
-        <b>Como interpretar.</b> "Vantagem" = acertos médios acima do acaso. O <b>z</b> mede se essa diferença é real ou flutuação: |z| &lt; 2 é ruído comum; com dezenas de estratégias × 9 modalidades, alguns |z| entre 2 e 3 aparecem só por sorte. Por isso o veredito exige z ≥ 3. No gráfico, linhas que oscilam dentro da faixa cinza estão se comportando exatamente como o acaso.
-      </div>
-      <div className="note warn">
-        <b>O que "aprendizado" significa aqui.</b> A estratégia <i>Adaptativo</i> troca, a cada concurso, para quem teve a melhor média recente. Se houver qualquer padrão explorável, ela tende a capturá-lo e o placar mostra. Se ela ficar colada ao aleatório, é a evidência de que não há padrão: o sorteio não tem memória.
-      </div>
     </>
   );
 }
