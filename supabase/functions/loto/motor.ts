@@ -179,6 +179,7 @@ export function caminhar(
   draws: Draw[],
   emitirDesde: number, // emite previsões de backtest para alvos >= este concurso
   proximoAlvo: number | null, // se informado, emite a previsão ao vivo para este concurso
+  emitirAte = Infinity, // limite superior do lote de backtest (controle de CPU)
 ): { backtest: Pred[]; aoVivo: Pred[] } {
   const estrs = estrategiasDe(mod);
   const baseEstrs = estrs.filter((s) => s !== "adaptativo");
@@ -226,10 +227,14 @@ export function caminhar(
     return out;
   };
 
+  // O adaptativo só precisa dos últimos 100 resultados de cada estratégia:
+  // gerar previsões só a partir de 100 concursos antes do primeiro alvo necessário.
+  const idxEmit = draws.findIndex((d) => d.concurso >= emitirDesde);
+  const inicioGerar = Math.max(WARMUP, (idxEmit < 0 ? draws.length : idxEmit) - 100);
   const backtest: Pred[] = [];
   for (let i = 0; i < draws.length; i++) {
     const dr = draws[i];
-    if (i >= WARMUP) {
+    if (i >= inicioGerar && dr.concurso <= emitirAte) {
       const preds = gerar(dr.concurso);
       for (const p of preds) {
         const h = acertos(mod, p.dezenas, dr.dezenas);
@@ -237,6 +242,8 @@ export function caminhar(
         if (perf[p.estrategia].length > 100) perf[p.estrategia].shift();
       }
       if (dr.concurso >= emitirDesde) backtest.push(...preds);
+    } else if (i >= inicioGerar && proximoAlvo == null) {
+      break;
     }
     if (colunas) dr.dezenas.forEach((d, c) => est[c].add([d]));
     else est[0].add(dr.dezenas.map((d) => d - off));

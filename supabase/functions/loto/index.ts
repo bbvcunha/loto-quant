@@ -108,7 +108,12 @@ async function prever(slug: string, refazerBacktest = false) {
   const corte = prox.data_proximo ? new Date(`${prox.data_proximo}T20:00:00-03:00`) : null;
   const antesDoSorteio = !corte || Date.now() < corte.getTime();
 
-  const { backtest, aoVivo } = caminhar(mod as Mod, draws, emitirDesde, antesDoSorteio ? alvo : null);
+  const LOTE = 1200;
+  const emitirAte = emitirDesde + LOTE - 1;
+  const ultimoConc = draws[draws.length - 1].concurso;
+  const loteFinal = emitirAte >= ultimoConc;
+  // A previsão ao vivo só é gerada quando o backtest já está em dia (estado completo).
+  const { backtest, aoVivo } = caminhar(mod as Mod, draws, emitirDesde, antesDoSorteio && loteFinal ? alvo : null, emitirAte);
 
   for (let i = 0; i < backtest.length; i += 1000) {
     const chunk = backtest.slice(i, i + 1000).map((p) => ({ ...p, origem: "backtest", versao_motor: VERSAO }));
@@ -135,7 +140,7 @@ async function prever(slug: string, refazerBacktest = false) {
     premio_estimado: ultimo?.valor_estimado_proximo ?? null, ...ev, calculado_em: new Date().toISOString(),
   }, { onConflict: "modalidade,concurso_alvo" });
 
-  return { slug, alvo, antes_do_sorteio: antesDoSorteio, ao_vivo_novas: gravadasAoVivo, backtest_gravadas: backtest.length };
+  return { slug, alvo, antes_do_sorteio: antesDoSorteio, ao_vivo_novas: gravadasAoVivo, backtest_gravadas: backtest.length, backtest_completo: loteFinal };
 }
 
 Deno.serve(async (req) => {
