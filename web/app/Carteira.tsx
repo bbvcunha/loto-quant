@@ -38,7 +38,11 @@ export async function Carteira({ mods }: { mods: Modalidade[] }) {
             <span className="muted">{rec.n_apostas} bilhetes de {brl(Number(rec.preco), 2)} = {brl(Number(rec.custo), 2)}</span>
             <span className="muted">Retorno conservador: <b style={{ color: rec.jogar ? "var(--accent)" : "var(--bad)" }}>R$ {num(rec.ev_conservador, 2)}</b> por R$ 1</span>
           </div>
-          <p style={{ margin: "0 0 10px", fontSize: 13.5 }}>{rec.motivo}</p>
+          <p style={{ margin: "0 0 10px", fontSize: 13.5 }}>
+            {rec.jogar
+              ? <>Retorno conservador de R$ {num(rec.ev_conservador, 2)} por R$ 1, acima do seu mínimo de R$ {num(Number(minimo), 2)}. Você foi avisado no celular.</>
+              : <>Nenhuma modalidade está acima do seu mínimo de R$ {num(Number(minimo), 2)} por R$ 1. Esta é a opção que menos perde, mas a recomendação é <b>não apostar</b>. Os bilhetes abaixo ficam registrados só para acompanhamento.</>}
+          </p>
           <details>
             <summary className="muted" style={{ cursor: "pointer", fontSize: 13 }}>{rec.jogar ? "Ver os bilhetes para apostar" : "Ver os bilhetes que seriam jogados (acompanhamento)"}</summary>
             <div className="bilhetes">
