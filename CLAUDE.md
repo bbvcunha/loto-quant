@@ -15,6 +15,14 @@
   `evolucao(mod, origem, pontos)`, `v_proximos`.
 - `private.config`, `private.chamar_loto(body)`, `private.backfill_um()`, `private.prever_todas()`.
 
+## Carteira e avisos
+- Preferências do usuário em `private.config` (`pref_orcamento`, `pref_alerta_minimo`, `pref_ntfy_topico`), lidas/gravadas
+  pelas RPCs `ler_preferencias` / `salvar_preferencia` / `testar_aviso`, que exigem `admin_token` (env `LOTO_ADMIN_TOKEN` na Vercel).
+- `recomendacoes` — uma linha por (modalidade, concurso). Ação `recomendar` (:40 e ao salvar orçamento): confere as pendentes,
+  escolhe a modalidade de maior `ev_conservador`, gera bilhetes distintos (`gerarBilhetes`), avisa via ntfy se `jogar`.
+  Retorno por R$ é constante dentro da modalidade → concentrar o orçamento na melhor é o ótimo.
+- `ev_conservador`: λ de divisão × `fator_vendas` (prêmio alvo / prêmio do último sorteio, limitado a [1,10]).
+
 ## Rotinas (pg_cron)
 - `loto-sync` :05 — últimos resultados + lacunas.  `loto-prever-<slug>` :17–:33 escalonado.
 - `loto-backfill` */2 min — completa backtest em lotes de 1200 (no-op quando em dia).  `loto-placar` :45.
