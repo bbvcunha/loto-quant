@@ -6,10 +6,11 @@ export const dynamic = "force-dynamic";
 
 export default async function Historico({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const sp = await searchParams;
-  const filtro = sp.f === "todas" ? "todas" : "jogar";
+  const filtro = sp.f === "jogar" ? "jogar" : "todas";
+  const lot = sp.m ?? "todas";
   const [mods, recs] = await Promise.all([
     q<Modalidade>("modalidades?select=*&order=ordem"),
-    q(`recomendacoes?select=*&ativa=eq.true${filtro === "jogar" ? "&jogar=eq.true" : ""}&order=data_sorteio.desc,concurso_alvo.desc&limit=100`, 0),
+    q(`recomendacoes?select=*&ativa=eq.true${filtro === "jogar" ? "&jogar=eq.true" : ""}${lot !== "todas" ? `&modalidade=eq.${lot}` : ""}&order=data_sorteio.desc,ev_conservador.desc&limit=200`, 0),
   ]);
   // Resultado oficial de cada concurso indicado
   const chaves = recs.map((r: any) => `and(modalidade.eq.${r.modalidade},concurso.eq.${r.concurso_alvo})`);
@@ -23,8 +24,12 @@ export default async function Historico({ searchParams }: { searchParams: Promis
   return (
     <>
       <h1>Previsto × Saiu</h1>
-      <p className="sub">Somente as carteiras que o sistema indicou para o seu valor de aposta, conferidas automaticamente quando o resultado sai. O registro é feito antes do sorteio.</p>
-      <Tabs items={[{ k: "jogar", label: "Indicadas para apostar (retorno ≥ mínimo)" }, { k: "todas", label: "Todas as indicações do dia (inclui \"não apostar\")" }]} current={filtro} base="/historico" param="f" />
+      <p className="sub">As carteiras que o sistema montou com o seu valor de aposta, conferidas automaticamente depois do sorteio.</p>
+      <div className="note">
+        <b>Como funciona.</b> Para <b>cada uma das 9 loterias</b>, a cada concurso, o sistema monta uma carteira: o seu valor de aposta inteiro aplicado naquela loteria, em bilhetes diferentes. A carteira fica <b>congelada às 8h do dia do sorteio</b> (12h antes) e é conferida quando o resultado sai. Ela recebe o selo <span className="pill good">APOSTAR</span> se o retorno esperado conservador estava acima do seu mínimo; caso contrário fica como <span className="pill">acompanhamento</span>, registrada só para medir o que teria acontecido. A primeira rodada é a de 09/11/2026; as loterias aparecem à medida que seus sorteios acontecem.
+      </div>
+      <Tabs items={[{ k: "todas", label: "Todas as loterias" }, ...mods.map((x) => ({ k: x.slug, label: x.nome }))]} current={lot} base="/historico" param="m" extra={{ f: filtro }} />
+      <Tabs items={[{ k: "todas", label: "Todas as carteiras" }, { k: "jogar", label: "Só as indicadas para apostar" }]} current={filtro} base="/historico" param="f" extra={{ m: lot }} />
 
       <div className="row" style={{ gap: 12, marginBottom: 18 }}>
         <div className="stat"><b>{avaliadas.length}</b><span>carteiras conferidas</span></div>
@@ -36,8 +41,8 @@ export default async function Historico({ searchParams }: { searchParams: Promis
       {recs.length === 0 && (
         <div className="note">
           {filtro === "jogar"
-            ? <>Nenhuma carteira foi indicada para apostar até agora: nenhuma modalidade passou do seu retorno mínimo. Isso é o esperado na maior parte do tempo. Veja a aba <b>Todas as indicações</b> para acompanhar o que seria jogado mesmo assim.</>
-            : "Ainda não há indicações registradas."}
+            ? <>Nenhuma carteira foi indicada para apostar até agora: nenhuma loteria passou do seu retorno mínimo. Isso é o esperado na maior parte do tempo.</>
+            : "Ainda não há carteiras registradas para este filtro."}
         </div>
       )}
 
@@ -50,6 +55,7 @@ export default async function Historico({ searchParams }: { searchParams: Promis
             <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
               <div className="row" style={{ gap: 10 }}>
                 {r.jogar ? <span className="pill good">APOSTAR</span> : <span className="pill">acompanhamento</span>}
+                {r.melhor && <span className="pill mid">melhor opção</span>}
                 <b>{m.nome} · concurso {r.concurso_alvo}</b><span className="muted">{dataBR(r.data_sorteio)}</span>
               </div>
               <div className="row muted" style={{ gap: 14, fontSize: 13 }}>
@@ -80,7 +86,7 @@ export default async function Historico({ searchParams }: { searchParams: Promis
           </div>
         );
       })}
-      <footer>Quando o sistema troca de indicação antes do sorteio (porque outra modalidade ficou melhor), a indicação anterior sai desta lista, a não ser que você já tenha sido avisado para apostar nela.</footer>
+      <footer>"Melhor opção" marca a loteria de maior retorno entre as carteiras abertas no momento do congelamento. Se você mudar o valor de aposta, só as carteiras ainda não congeladas são refeitas.</footer>
     </>
   );
 }

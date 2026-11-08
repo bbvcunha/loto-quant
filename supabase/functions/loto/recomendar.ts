@@ -41,6 +41,11 @@ async function avaliar(sb: SupabaseClient, cfg: Record<string, string>) {
   return n;
 }
 
+// Horário do sorteio (Brasília) e prazo de congelamento da indicação: 12h antes.
+const HORA_SORTEIO = 20;
+const ANTECEDENCIA_H = 12;
+const prazoDe = (data: string) => new Date(new Date(`${data}T${String(HORA_SORTEIO).padStart(2, "0")}:00:00-03:00`).getTime() - ANTECEDENCIA_H * 3600e3);
+
 export async function recomendar(sb: SupabaseClient, cfg: Record<string, string>) {
   const avaliadas = await avaliar(sb, cfg);
   const orcamento = Number(cfg.pref_orcamento ?? 50);
@@ -51,50 +56,53 @@ export async function recomendar(sb: SupabaseClient, cfg: Record<string, string>
     sb.from("v_proximos").select("*"),
   ]);
   const agora = Date.now();
-  const candidatos: any[] = [];
+  const abertas: any[] = [];
+  const congeladas: string[] = [];
+  // Uma carteira por modalidade: o orçamento inteiro aplicado naquela loteria.
   for (const p of prox ?? []) {
-    if (!p.data_proximo || new Date(`${p.data_proximo}T19:00:00-03:00`).getTime() <= agora) continue; // 1h de margem antes do sorteio
+    if (!p.data_proximo) continue;
+    const prazo = prazoDe(p.data_proximo);
+    if (agora >= prazo.getTime()) { congeladas.push(`${p.modalidade}/${p.proximo_concurso}`); continue; }
+    const m = mods!.find((x: any) => x.slug === p.modalidade);
     const { data: ev } = await sb.from("ev_snapshots").select("*")
       .eq("modalidade", p.modalidade).eq("concurso_alvo", p.proximo_concurso).maybeSingle();
-    const m = mods!.find((x: any) => x.slug === p.modalidade);
     if (!ev || !m) continue;
+    const n = Math.floor(orcamento / Number(m.preco));
+    if (n < 1) continue;
     const evReal = Number(ev.detalhes?.ev_total_por_real ?? 0);
     const evCons = Number(ev.ev_conservador ?? evReal);
-    candidatos.push({ p, m, evReal, evCons });
+    const bilhetes = gerarBilhetes(m as Mod, n, `${m.slug}|${p.proximo_concurso}|${orcamento}`);
+    const jogar = evCons >= minimo;
+    const { data: rec, error } = await sb.from("recomendacoes").upsert({
+      modalidade: m.slug, concurso_alvo: p.proximo_concurso, data_sorteio: p.data_proximo, prazo: prazo.toISOString(),
+      orcamento, preco: m.preco, n_apostas: bilhetes.length, custo: bilhetes.length * Number(m.preco),
+      ev_por_real: evReal, ev_conservador: evCons, jogar, bilhetes, ativa: true,
+      motivo: jogar ? "acima do mínimo" : "abaixo do mínimo", atualizado_em: new Date().toISOString(),
+    }, { onConflict: "modalidade,concurso_alvo" }).select("*").single();
+    if (error) throw error;
+    abertas.push({ rec, m, p, evCons });
   }
-  if (!candidatos.length) return { avaliadas, aviso: "nenhum sorteio futuro com dados" };
 
-  // Retorno por real é constante dentro da modalidade → o máximo é concentrar na melhor.
-  candidatos.sort((a, b) => b.evCons - a.evCons || b.evReal - a.evReal);
-  const melhor = candidatos.find((c) => Math.floor(orcamento / Number(c.m.preco)) >= 1);
-  if (!melhor) return { avaliadas, aviso: "orçamento menor que a aposta mais barata" };
-  const { p, m, evReal, evCons } = melhor;
-  const n = Math.floor(orcamento / Number(m.preco));
-  const bilhetes = gerarBilhetes(m as Mod, n, `${m.slug}|${p.proximo_concurso}|${orcamento}`);
-  const jogar = evCons >= minimo;
-  const motivo = jogar
-    ? `Retorno conservador de R$ ${evCons.toFixed(2)} por R$ 1 — acima do mínimo de R$ ${minimo.toFixed(2)}.`
-    : `Nenhuma modalidade acima de R$ ${minimo.toFixed(2)}. Esta é a opção que menos perde (R$ ${evCons.toFixed(2)} por R$ 1). Recomendação: não apostar.`;
+  // Destaque: a de maior retorno entre as indicações ainda abertas
+  abertas.sort((a, b) => b.evCons - a.evCons);
+  for (const [i, a] of abertas.entries()) {
+    await sb.from("recomendacoes").update({ melhor: i === 0 }).eq("id", a.rec.id);
+  }
 
-  const { data: rec, error } = await sb.from("recomendacoes").upsert({
-    modalidade: m.slug, concurso_alvo: p.proximo_concurso, data_sorteio: p.data_proximo,
-    orcamento, preco: m.preco, n_apostas: bilhetes.length, custo: bilhetes.length * Number(m.preco),
-    ev_por_real: evReal, ev_conservador: evCons, jogar, bilhetes, ativa: true, motivo,
-    atualizado_em: new Date().toISOString(),
-  }, { onConflict: "modalidade,concurso_alvo" }).select("*").single();
-  if (error) throw error;
-
-  // Indicações pendentes que deixaram de ser a melhor saem de cena (exceto as já avisadas para jogar)
-  await sb.from("recomendacoes").update({ ativa: false })
-    .is("avaliado_em", null).is("notificado_em", null).neq("id", rec.id);
-
-  let avisado = false;
-  if (jogar && !rec.notificado_em) {
-    avisado = await avisar(cfg, `Aposta indicada: ${m.nome} ${p.proximo_concurso}`,
-      `Sorteio ${dataBR(p.data_proximo)}. ${bilhetes.length} bilhetes (${brl(bilhetes.length * Number(m.preco))}). ` +
-      `Retorno esperado conservador: R$ ${evCons.toFixed(2)} por R$ 1. Prêmio estimado: ${brl(Number(p.valor_estimado_proximo))}. Abra o painel para ver os números.`,
+  // Aviso: uma vez por carteira que passar do mínimo
+  const avisos: string[] = [];
+  for (const { rec, m, p, evCons } of abertas) {
+    if (!rec.jogar || rec.notificado_em) continue;
+    const ok = await avisar(cfg, `Aposta indicada: ${m.nome} ${p.proximo_concurso}`,
+      `Sorteio ${dataBR(p.data_proximo)}. ${rec.n_apostas} bilhetes (${brl(Number(rec.custo))}). ` +
+      `Retorno esperado conservador: R$ ${evCons.toFixed(2).replace(".", ",")} por R$ 1. Prêmio estimado: ${brl(Number(p.valor_estimado_proximo))}. ` +
+      `Indicação fecha às 8h do dia do sorteio. Abra o painel para ver os números.`,
       ["dart", "moneybag"], 5);
-    if (avisado) await sb.from("recomendacoes").update({ notificado_em: new Date().toISOString() }).eq("id", rec.id);
+    if (ok) { await sb.from("recomendacoes").update({ notificado_em: new Date().toISOString() }).eq("id", rec.id); avisos.push(m.slug); }
   }
-  return { avaliadas, indicada: `${m.slug}/${p.proximo_concurso}`, jogar, ev_conservador: evCons, bilhetes: bilhetes.length, avisado };
+  return {
+    avaliadas,
+    abertas: abertas.map((a) => `${a.m.slug}/${a.p.proximo_concurso}:${a.evCons.toFixed(3)}${a.rec.jogar ? "*" : ""}`),
+    congeladas, avisos,
+  };
 }

@@ -6,9 +6,10 @@ import { Balls } from "./Balls";
 export async function Carteira({ mods }: { mods: Modalidade[] }) {
   const [prefs, recs] = await Promise.all([
     lerPreferencias(),
-    q("recomendacoes?select=*&ativa=eq.true&avaliado_em=is.null&order=atualizado_em.desc&limit=1", 0),
+    q("recomendacoes?select=*&avaliado_em=is.null&order=ev_conservador.desc", 0),
   ]);
-  const rec = recs[0];
+  const abertas = recs.filter((r: any) => new Date(r.prazo).getTime() > Date.now());
+  const rec = abertas.find((r: any) => r.melhor) ?? abertas[0];
   const m = rec ? mods.find((x) => x.slug === rec.modalidade) : null;
   const orc = prefs?.orcamento ?? "50";
   const minimo = prefs?.alerta_minimo ?? "1";
@@ -17,7 +18,7 @@ export async function Carteira({ mods }: { mods: Modalidade[] }) {
       <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
         <div>
           <h3 style={{ margin: 0 }}>Sua carteira</h3>
-          <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>O sistema escolhe, de hora em hora, a melhor forma de usar este valor e te avisa quando valer a pena.</p>
+          <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>Para cada uma das 9 loterias o sistema monta, de hora em hora, a carteira que você faria com este valor. A indicação congela às 8h do dia do sorteio (12h antes). Você é avisado quando alguma passar do mínimo.</p>
         </div>
         <form action={salvarOrcamento} className="row" style={{ gap: 8 }}>
           <label className="muted" style={{ fontSize: 12 }}>Valor por aposta (R$)
@@ -34,7 +35,7 @@ export async function Carteira({ mods }: { mods: Modalidade[] }) {
         <>
           <div className="row" style={{ margin: "14px 0 8px", gap: 14 }}>
             {rec.jogar ? <span className="pill good" style={{ fontSize: 13 }}>APOSTAR</span> : <span className="pill bad" style={{ fontSize: 13 }}>NÃO APOSTAR</span>}
-            <b>{m.nome} · concurso {rec.concurso_alvo} · {dataBR(rec.data_sorteio)}</b>
+            <span className="pill">melhor opção agora</span><b>{m.nome} · concurso {rec.concurso_alvo} · {dataBR(rec.data_sorteio)}</b>
             <span className="muted">{rec.n_apostas} bilhetes de {brl(Number(rec.preco), 2)} = {brl(Number(rec.custo), 2)}</span>
             <span className="muted">Retorno conservador: <b style={{ color: rec.jogar ? "var(--accent)" : "var(--bad)" }}>R$ {num(rec.ev_conservador, 2)}</b> por R$ 1</span>
           </div>
@@ -54,6 +55,29 @@ export async function Carteira({ mods }: { mods: Modalidade[] }) {
         </>
       ) : (
         <p className="muted">Calculando a primeira carteira…</p>
+      )}
+
+      {recs.length > 0 && (
+        <div className="scroll" style={{ marginTop: 12 }}>
+          <table className="mini">
+            <thead><tr><th>Loteria</th><th className="n">Concurso</th><th>Sorteio</th><th>Indicação fecha</th><th className="n">Bilhetes</th><th className="n">Retorno conservador</th><th>Situação</th></tr></thead>
+            <tbody>
+              {recs.map((r: any) => {
+                const mm = mods.find((x) => x.slug === r.modalidade);
+                const fechada = new Date(r.prazo).getTime() <= Date.now();
+                return (
+                  <tr key={r.id} className={r.id === rec?.id ? "hl" : ""}>
+                    <td>{mm?.nome}</td><td className="n">{r.concurso_alvo}</td><td>{dataBR(r.data_sorteio)}</td>
+                    <td className="muted">{new Date(r.prazo).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}{fechada ? " · congelada" : ""}</td>
+                    <td className="n">{r.n_apostas} · {brl(Number(r.custo), 2)}</td>
+                    <td className="n" style={{ color: r.jogar ? "var(--accent)" : undefined }}>R$ {num(r.ev_conservador, 2)}</td>
+                    <td>{r.jogar ? <span className="pill good">apostar</span> : <span className="pill">não apostar</span>}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
 
       <details style={{ marginTop: 12 }}>
