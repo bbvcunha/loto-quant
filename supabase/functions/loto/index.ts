@@ -5,6 +5,7 @@ import { relay, deApi, deLinhaPlanilha, type Concurso } from "./caixa.ts";
 import { caminhar, VERSAO, type Mod, type Draw } from "./motor.ts";
 import { calcularEV } from "./ev.ts";
 import { recomendar, avisar } from "./recomendar.ts";
+import { calibrar } from "./calibracao.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -139,7 +140,10 @@ async function prever(slug: string, refazerBacktest = false) {
   // Prêmio em jogo no último sorteio = estimativa publicada no concurso anterior a ele
   const premioUltimoSorteio = Number(ult2?.[1]?.valor_estimado_proximo ?? 0);
   const premioAlvo = Number(ultimo?.valor_estimado_proximo ?? 0);
-  const fatorVendas = premioUltimoSorteio > 0 && premioAlvo > 0 ? Math.min(10, Math.max(1, premioAlvo / premioUltimoSorteio)) : 1;
+  // Elasticidade das vendas ao prêmio, estimada em calibracao.ts (só vale se significativa; senão, proporcional = 1)
+  const { data: cal } = await sb.from("popularidade_modelo").select("elasticidade,elasticidade_ok").eq("modalidade", slug).maybeSingle();
+  const elast = cal?.elasticidade_ok ? Number(cal.elasticidade) : 1;
+  const fatorVendas = premioUltimoSorteio > 0 && premioAlvo > 0 ? Math.min(10, Math.max(1, Math.pow(premioAlvo / premioUltimoSorteio, elast))) : 1;
   const ev = calcularEV(mod as any, ultimo?.valor_estimado_proximo ?? null, ultimo?.rateio ?? null, fatorVendas);
   await sb.from("ev_snapshots").upsert({
     modalidade: slug, concurso_alvo: alvo, data_sorteio: prox.data_proximo,
@@ -164,6 +168,7 @@ Deno.serve(async (req) => {
     else if (acao === "importar") resumo = await importar(mod);
     else if (acao === "prever") resumo = await prever(mod, !!body.refazer);
     else if (acao === "recomendar") resumo = await recomendar(sb, c);
+    else if (acao === "calibrar") resumo = await calibrar(sb, mod);
     else if (acao === "aviso_teste") resumo = { enviado: await avisar(c, "Loto Quant: teste de aviso", "Se você recebeu isto, os avisos de aposta indicada estão funcionando.", ["white_check_mark"], 3) };
     else if (acao === "ping") resumo = await relay(c.relay_url, c.relay_token, { action: "ping" });
     else throw new Error("ação desconhecida");

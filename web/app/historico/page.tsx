@@ -18,24 +18,29 @@ export default async function Historico({ searchParams }: { searchParams: Promis
   const resultado = (r: any) => res.find((c: any) => c.modalidade === r.modalidade && c.concurso === r.concurso_alvo);
 
   const avaliadas = recs.filter((r: any) => r.avaliado_em);
-  const gasto = avaliadas.reduce((a: number, r: any) => a + Number(r.custo), 0);
-  const ganho = avaliadas.reduce((a: number, r: any) => a + Number(r.premio_total ?? 0), 0);
+  // Carteira indicada = os n_carteira primeiros bilhetes; o restante é só referência (acompanhamento).
+  const daCarteira = avaliadas.filter((r: any) => Number(r.n_carteira ?? (r.jogar ? r.n_apostas : 0)) > 0);
+  const gasto = daCarteira.reduce((a: number, r: any) => a + Number(r.custo_carteira ?? r.custo), 0);
+  const ganho = daCarteira.reduce((a: number, r: any) => a + Number(r.premio_carteira ?? r.premio_total ?? 0), 0);
+  const gastoRef = avaliadas.reduce((a: number, r: any) => a + Number(r.custo), 0);
+  const ganhoRef = avaliadas.reduce((a: number, r: any) => a + Number(r.premio_total ?? 0), 0);
 
   return (
     <>
       <h1>Previsto × Saiu</h1>
       <p className="sub">As carteiras que o sistema montou com o seu valor de aposta, conferidas automaticamente depois do sorteio.</p>
       <div className="note">
-        <b>Como funciona.</b> Para <b>cada uma das 9 loterias</b>, a cada concurso, o sistema monta uma carteira: o seu valor de aposta inteiro aplicado naquela loteria, em bilhetes diferentes. A carteira fica <b>congelada às 8h do dia do sorteio</b> (12h antes) e é conferida quando o resultado sai. Ela recebe o selo <span className="pill good">APOSTAR</span> se o retorno esperado conservador estava acima do seu mínimo; caso contrário fica como <span className="pill">acompanhamento</span>, registrada só para medir o que teria acontecido. A primeira rodada é a de 09/11/2026; as loterias aparecem à medida que seus sorteios acontecem.
+        <b>Como funciona.</b> Para <b>cada uma das 9 loterias</b>, a cada concurso, o sistema gera os bilhetes de referência (até 60, com seu orçamento inteiro naquela loteria). A <b>carteira indicada</b> é a parte desses bilhetes que o otimizador escolheu apostar, dividindo o orçamento entre as loterias conforme o objetivo (selo <span className="pill good">APOSTAR</span>); o restante é <span className="pill">acompanhamento</span>. Tudo congela às <b>8h do dia do sorteio</b> (12h antes) e é conferido quando o resultado sai. Os totais abaixo contam só a carteira indicada; a referência completa aparece em separado. A primeira rodada é a de 09/11/2026; as loterias aparecem à medida que seus sorteios acontecem.
       </div>
       <Tabs items={[{ k: "todas", label: "Todas as loterias" }, ...mods.map((x) => ({ k: x.slug, label: x.nome }))]} current={lot} base="/historico" param="m" extra={{ f: filtro }} />
       <Tabs items={[{ k: "todas", label: "Todas as carteiras" }, { k: "jogar", label: "Só as indicadas para apostar" }]} current={filtro} base="/historico" param="f" extra={{ m: lot }} />
 
       <div className="row" style={{ gap: 12, marginBottom: 18 }}>
-        <div className="stat"><b>{avaliadas.length}</b><span>carteiras conferidas</span></div>
+        <div className="stat"><b>{daCarteira.length}</b><span>indicações conferidas ({avaliadas.length} contando referência)</span></div>
         <div className="stat"><b>{brl(gasto, 2)}</b><span>teria apostado</span></div>
         <div className="stat"><b>{brl(ganho, 2)}</b><span>teria recebido em prêmios</span></div>
-        <div className="stat"><b style={{ color: ganho - gasto >= 0 ? "var(--accent)" : "var(--bad)" }}>{brl(ganho - gasto, 2)}</b><span>saldo acumulado</span></div>
+        <div className="stat"><b style={{ color: ganho - gasto >= 0 ? "var(--accent)" : "var(--bad)" }}>{brl(ganho - gasto, 2)}</b><span>saldo da carteira indicada</span></div>
+        <div className="stat"><b style={{ color: ganhoRef - gastoRef >= 0 ? "var(--accent)" : "var(--bad)" }}>{brl(ganhoRef - gastoRef, 2)}</b><span>saldo da referência completa ({brl(gastoRef, 0)} apostados)</span></div>
       </div>
 
       {recs.length === 0 && (
@@ -59,10 +64,10 @@ export default async function Historico({ searchParams }: { searchParams: Promis
                 <b>{m.nome} · concurso {r.concurso_alvo}</b><span className="muted">{dataBR(r.data_sorteio)}</span>
               </div>
               <div className="row muted" style={{ gap: 14, fontSize: 13 }}>
-                <span>{r.n_apostas} bilhetes · {brl(Number(r.custo), 2)}</span>
+                <span>{r.n_carteira != null ? `${r.n_carteira} na carteira · ${brl(Number(r.custo_carteira), 2)}` : `${r.n_apostas} bilhetes`} (ref. {r.n_apostas})</span>
                 <span>retorno indicado R$ {num(r.ev_conservador, 2)}</span>
                 {r.avaliado_em
-                  ? <span style={{ color: Number(r.premio_total) > 0 ? "var(--accent)" : undefined }}>prêmios {brl(Number(r.premio_total), 2)} · melhor bilhete {melhor} acertos</span>
+                  ? <span style={{ color: Number(r.premio_total) > 0 ? "var(--accent)" : undefined }}>carteira {brl(Number(r.premio_carteira ?? r.premio_total), 2)} · referência {brl(Number(r.premio_total), 2)} · melhor bilhete {melhor} acertos</span>
                   : <span className="pill mid">aguardando sorteio</span>}
               </div>
             </div>
@@ -74,7 +79,7 @@ export default async function Historico({ searchParams }: { searchParams: Promis
                   const x = r.resultado?.[i];
                   return (
                     <tr key={i}>
-                      <td className="mono muted" style={{ width: 30 }}>{String(i + 1).padStart(2, "0")}</td>
+                      <td className="mono muted" style={{ width: 30 }}>{String(i + 1).padStart(2, "0")}{Number(r.n_carteira ?? 0) > i ? "*" : ""}</td>
                       <td><Balls nums={b.dezenas} slug={m.slug} hits={c ? c.dezenas : null} trevos={b.trevos} trevosHits={c?.trevos} /></td>
                       <td className="n">{x ? `${x.acertos}${x.acertos_2 != null ? ` / ${x.acertos_2}` : ""} acertos` : ""}</td>
                       <td className="n">{x && x.premio > 0 ? <span className="pill good">{brl(x.premio, 2)}</span> : ""}</td>
@@ -86,7 +91,7 @@ export default async function Historico({ searchParams }: { searchParams: Promis
           </div>
         );
       })}
-      <footer>"Melhor opção" marca a loteria de maior retorno entre as carteiras abertas no momento do congelamento. Se você mudar o valor de aposta, só as carteiras ainda não congeladas são refeitas.</footer>
+      <footer>* = bilhete que faz parte da carteira indicada. "Melhor opção" marca a loteria de maior retorno entre as carteiras abertas no momento do congelamento. Se você mudar o valor de aposta, só as carteiras ainda não congeladas são refeitas.</footer>
     </>
   );
 }

@@ -16,6 +16,7 @@ export type Mod = {
   num_max: number;
   k_sorteio: number;
   k_aposta: number;
+  min_premio?: number; // acertos mínimos para receber algum prêmio
 };
 
 export type Draw = { concurso: number; dezenas: number[]; trevos: number[] | null };
@@ -58,7 +59,7 @@ function mulberry32(seed: number) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-function amostra(n: number, k: number, rnd: () => number): number[] {
+export function amostra(n: number, k: number, rnd: () => number): number[] {
   const arr = Array.from({ length: n }, (_, i) => i);
   for (let i = 0; i < k; i++) {
     const j = i + Math.floor(rnd() * (n - i));
@@ -253,26 +254,92 @@ export function caminhar(
   return { backtest, aoVivo };
 }
 
-// ---------- Bilhetes para apostar (todos distintos) ----------
-// A escolha dos números não muda a chance de acertar; o filtro anti-divisão
-// reduz a chance de dividir o prêmio com a multidão.
-export function gerarBilhetes(mod: Mod, n: number, semente: string): { dezenas: number[]; trevos: number[] | null }[] {
+// ---------- Bilhetes para apostar ----------
+// Nenhum destes dois princípios muda a chance de acerto de UM bilhete (ela é fixa, hipergeométrica).
+//  1) Aversão à multidão: as dezenas são sorteadas com peso exp(-GAMMA × escore), onde escore é a popularidade
+//     estimada (calibracao.ts, só usada quando validada fora da amostra). Sem escore, o sorteio é uniforme.
+//     Efeito: se o prêmio sair, tende a ser dividido com menos gente (e as faixas menores pagam mais).
+//  2) Cobertura: entre M candidatos escolhe-se o que menos repete combinações de acertos já cobertas pelos
+//     bilhetes anteriores. Eventos de acerto menos correlacionados => maior P(algum prêmio), mesmo custo e mesmo
+//     retorno esperado. Os bilhetes saem em ordem: os n primeiros formam sempre uma boa carteira de n.
+export const GAMMA = 3;
+export type Bilhete = { dezenas: number[]; trevos: number[] | null };
+
+function comb(n: number, k: number): number {
+  if (k < 0 || k > n) return 0;
+  let r = 1;
+  for (let i = 1; i <= k; i++) r = (r * (n - k + i)) / i;
+  return r;
+}
+
+// Amostra k índices sem reposição com probabilidade proporcional a w (Efraimidis–Spirakis)
+function amostraPonderada(w: number[], k: number, rnd: () => number): number[] {
+  const ks = w.map((wi, i) => [-Math.log(1 - rnd()) / wi, i] as [number, number]);
+  ks.sort((a, b) => a[0] - b[0]);
+  return ks.slice(0, k).map((x) => x[1]);
+}
+
+// Espaço de características de um jogo: padrão = dezena - mínimo; colunas = coluna*10 + dígito.
+export const dimensao = (mod: Mod) => (mod.tipo === "colunas" ? 70 : mod.num_max - mod.num_min + 1);
+export function indices(mod: Mod, dezenas: number[]): number[] {
+  return mod.tipo === "colunas" ? dezenas.map((d, c) => c * 10 + d) : dezenas.map((d) => d - mod.num_min);
+}
+
+export function gerarBilhetes(mod: Mod, n: number, semente: string, escore?: number[] | null): Bilhete[] {
   const rnd = mulberry32(hashStr(semente));
-  const N = mod.num_max - mod.num_min + 1;
-  const e = new Estado(N);
-  const anti = mod.tipo === "padrao" && N >= 50 && mod.k_aposta <= 10;
-  const out: { dezenas: number[]; trevos: number[] | null }[] = [];
+  const col = mod.tipo === "colunas";
+  const D = dimensao(mod);
+  const k = col ? 7 : mod.k_aposta;
+  const hmin = Math.max(1, mod.min_premio ?? 3);
+  const w = Array.from({ length: D }, (_, j) => Math.exp(-GAMMA * (escore?.[j] ?? 0)));
+  const sorteia = (): number[] => {
+    if (!col) return amostraPonderada(w, k, rnd).sort((a, b) => a - b);
+    return Array.from({ length: 7 }, (_, c) => {
+      let tot = 0;
+      for (let d = 0; d < 10; d++) tot += w[c * 10 + d];
+      let u = rnd() * tot, d = 0;
+      for (; d < 9; d++) { u -= w[c * 10 + d]; if (u <= 0) break; }
+      return c * 10 + d;
+    });
+  };
+  const M = Math.max(4, Math.min(24, Math.floor(3e6 / Math.max(1, (n * n * k) / 2))));
+  const escolhidos: number[][] = [];
   const vistos = new Set<string>();
-  for (let t = 0; out.length < n && t < n * 50; t++) {
-    let d: number[];
-    if (mod.tipo === "colunas") d = Array.from({ length: 7 }, () => Math.floor(rnd() * 10));
-    else d = escolher(e, anti ? "anti_divisao" : "aleatorio", mod.k_aposta, rnd, mod.num_min, false)
-      .map((i) => i + mod.num_min).sort((a, b) => a - b);
-    const tr = mod.slug === "maismilionaria" ? amostra(6, 2, rnd).map((i) => i + 1).sort((a, b) => a - b) : null;
-    const chave = d.join(",") + "|" + (tr ?? []).join(",");
-    if (vistos.has(chave)) continue;
-    vistos.add(chave);
-    out.push({ dezenas: d, trevos: tr });
+  const marca = new Uint8Array(D);
+  const uso = new Float64Array(D);
+  for (let t = 0; escolhidos.length < n && t < n * 8 + 50; t++) {
+    let melhor: number[] | null = null, melhorPen = Infinity, melhorCrowd = Infinity;
+    for (let c = 0; c < M; c++) {
+      const cand = sorteia();
+      if (vistos.has(cand.join(","))) continue;
+      for (const j of cand) marca[j] = 1;
+      // Penalidade lexicográfica: (1) subconjuntos de hmin acertos já cobertos por outro bilhete,
+      // (2) idem de hmin-1 e hmin-2 (quase-cobertura), (3) uso repetido das mesmas dezenas.
+      let pen = 0;
+      for (const u of escolhidos) {
+        let o = 0;
+        for (const j of u) o += marca[j];
+        if (o >= hmin - 2) pen += comb(o, hmin) * 100 + comb(o, hmin - 1) * 3 + comb(o, Math.max(1, hmin - 2));
+      }
+      for (const j of cand) pen += 0.3 * uso[j];
+      for (const j of cand) marca[j] = 0;
+      let crowd = 0;
+      if (escore) for (const j of cand) crowd += escore[j] ?? 0;
+      if (pen < melhorPen || (pen === melhorPen && crowd < melhorCrowd)) { melhor = cand; melhorPen = pen; melhorCrowd = crowd; }
+    }
+    if (!melhor) continue;
+    vistos.add(melhor.join(","));
+    escolhidos.push(melhor);
+    for (const j of melhor) uso[j]++;
   }
-  return out;
+  // +Milionária: os 15 pares de trevos em ordem embaralhada (cobertura máxima)
+  let pares: number[][] = [];
+  if (mod.slug === "maismilionaria") {
+    for (let a = 1; a <= 6; a++) for (let b = a + 1; b <= 6; b++) pares.push([a, b]);
+    for (let i = pares.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [pares[i], pares[j]] = [pares[j], pares[i]]; }
+  }
+  return escolhidos.map((idx, i) => ({
+    dezenas: col ? idx.map((j) => j % 10) : idx.map((j) => j + mod.num_min),
+    trevos: pares.length ? pares[i % pares.length] : null,
+  }));
 }

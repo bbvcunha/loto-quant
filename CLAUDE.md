@@ -18,10 +18,16 @@
 ## Carteira e avisos
 - Preferências do usuário em `private.config` (`pref_orcamento`, `pref_alerta_minimo`, `pref_ntfy_topico`), lidas/gravadas
   pelas RPCs `ler_preferencias` / `salvar_preferencia` / `testar_aviso`, que exigem `admin_token` (env `LOTO_ADMIN_TOKEN` na Vercel).
-- `recomendacoes` — uma carteira por (modalidade, concurso), as 9 loterias. Ação `recomendar` (:40 e ao salvar orçamento):
-  confere as pendentes, monta/atualiza a carteira de cada loteria até o `prazo` (8h do dia do sorteio = 12h antes das 20h;
-  depois disso a linha é congelada), marca `melhor` (maior `ev_conservador` entre as abertas), avisa via ntfy cada `jogar`.
-  Retorno por R$ é constante dentro da modalidade → para apostar, concentrar o orçamento na `melhor`.
+- `recomendacoes` — uma linha por (modalidade, concurso), as 9 loterias. Ação `recomendar` (:40 e ao salvar preferências):
+  confere as pendentes, aloca o orçamento entre as loterias abertas (`portfolio.ts#alocar`, objetivo `pref_objetivo` ∈
+  ev|prob|jackpot|equilibrado, piso `pref_piso`=0,85 de P(algum prêmio)), gera até 60 bilhetes de referência por loteria
+  (`motor.ts#gerarBilhetes`: espalhados + anti-multidão se validado). Carteira indicada = os `n_carteira` primeiros bilhetes
+  (`jogar` = n_carteira>0). Congela no `prazo` (8h do dia do sorteio). Plano agregado em `carteira_plano` (id=1).
+  Retorno por R$ é constante dentro da modalidade: misturar nunca passa da melhor loteria; só troca retorno por chance.
+- Calibração semanal (domingo, `loto-calibrar-<slug>`): ação `calibrar` → `popularidade_modelo` / `popularidade`
+  (ridge do valor por ganhador; `usar` só com t_oos≥3 e ganho no teste de bolso z≥1,64) e elasticidade das vendas
+  (usada em `prever` só se t≥3). `mv_retorno` (R$ por método vs aleatório pareado, refresh diário `loto-retorno`).
+  `hipoteses`/`v_hipoteses`: hipóteses pré-registradas testadas só no futuro. RPC `salvar_preferencias(p_token,p_valores)`.
 - `ev_conservador`: λ de divisão × `fator_vendas` (prêmio alvo / prêmio do último sorteio, limitado a [1,10]).
 
 ## Rotinas (pg_cron)

@@ -2,14 +2,21 @@
 import { revalidatePath } from "next/cache";
 import { rpcAdmin } from "@/lib/admin";
 
+const OBJETIVOS = ["ev", "prob", "jackpot", "equilibrado"];
+
 export async function salvarOrcamento(form: FormData) {
   const v = String(form.get("orcamento") ?? "").replace(/\./g, "").replace(",", ".").replace(/[^\d.]/g, "");
   if (!v || Number(v) <= 0) return;
-  await rpcAdmin("salvar_preferencia", { p_chave: "orcamento", p_valor: String(Number(v)) });
+  const valores: Record<string, string> = { orcamento: String(Number(v)) };
   const m = String(form.get("alerta_minimo") ?? "").replace(",", ".").replace(/[^\d.]/g, "");
-  if (m && Number(m) > 0) await rpcAdmin("salvar_preferencia", { p_chave: "alerta_minimo", p_valor: String(Number(m)) });
-  // O otimizador roda na hora; dá alguns segundos para a nova carteira ser gravada.
-  await new Promise((r) => setTimeout(r, 4000));
+  if (m && Number(m) > 0) valores.alerta_minimo = String(Number(m));
+  const ob = String(form.get("objetivo") ?? "");
+  if (OBJETIVOS.includes(ob)) valores.objetivo = ob;
+  const pc = Number(String(form.get("piso") ?? "").replace(",", ".").replace(/[^\d.]/g, ""));
+  if (pc >= 50 && pc <= 99) valores.piso = String(pc / 100);
+  // Uma só chamada grava tudo e dispara o otimizador uma vez.
+  await rpcAdmin("salvar_preferencias", { p_valores: valores });
+  await new Promise((r) => setTimeout(r, 5000));
   revalidatePath("/");
 }
 

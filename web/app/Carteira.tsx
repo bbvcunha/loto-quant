@@ -3,26 +3,46 @@ import { lerPreferencias } from "@/lib/admin";
 import { salvarOrcamento, testarAviso } from "./actions";
 import { Balls } from "./Balls";
 
+const pct = (v: number | null | undefined, d = 1) => (v == null ? "—" : `${num(v * 100, d)}%`);
+const um = (p: number | null | undefined) => (!p ? "—" : `1 em ${num(1 / p, 0)}`);
+
 export async function Carteira({ mods }: { mods: Modalidade[] }) {
-  const [prefs, recs] = await Promise.all([
+  const [prefs, recs, planoL] = await Promise.all([
     lerPreferencias(),
     q("recomendacoes?select=*&avaliado_em=is.null&order=ev_conservador.desc", 0),
+    q("carteira_plano?select=*&id=eq.1", 0),
   ]);
+  const plano = planoL[0];
+  const res = plano?.resumo;
+  const linhas: any[] = plano?.alocacao ?? [];
   const abertas = recs.filter((r: any) => new Date(r.prazo).getTime() > Date.now());
-  const rec = abertas.find((r: any) => r.melhor) ?? abertas[0];
-  const m = rec ? mods.find((x) => x.slug === rec.modalidade) : null;
-  const orc = prefs?.orcamento ?? "50";
+  const orc = prefs?.orcamento ?? "100";
   const minimo = prefs?.alerta_minimo ?? "1";
+  const objetivo = prefs?.objetivo ?? "equilibrado";
+  const piso = Math.round(Number(prefs?.piso ?? 0.85) * 100);
+  const comp: any[] = res?.comparativo ?? [];
+
   return (
-    <div className="card" style={{ marginBottom: 18, borderColor: rec?.jogar ? "var(--accent)" : undefined }}>
+    <div className="card" style={{ marginBottom: 18, borderColor: linhas.length ? "var(--accent)" : undefined }}>
       <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
         <div>
           <h3 style={{ margin: 0 }}>Sua carteira</h3>
-          <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>Para cada uma das 9 loterias o sistema monta, de hora em hora, a carteira que você faria com este valor. A indicação congela às 8h do dia do sorteio (12h antes). Você é avisado quando alguma passar do mínimo.</p>
+          <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>O sistema divide o seu orçamento entre as loterias abertas conforme o objetivo escolhido e refaz a conta de hora em hora. Cada indicação congela às 8h do dia do sorteio.</p>
         </div>
-        <form action={salvarOrcamento} className="row" style={{ gap: 8 }}>
-          <label className="muted" style={{ fontSize: 12 }}>Valor por aposta (R$)
+        <form action={salvarOrcamento} className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <label className="muted" style={{ fontSize: 12 }}>Orçamento (R$)
             <input name="orcamento" defaultValue={num(Number(orc), 2)} inputMode="decimal" className="inp" />
+          </label>
+          <label className="muted" style={{ fontSize: 12 }}>Objetivo
+            <select name="objetivo" defaultValue={objetivo} className="inp" style={{ width: 230 }}>
+              <option value="equilibrado">Equilibrado (retorno com piso de chance)</option>
+              <option value="ev">Maior retorno esperado</option>
+              <option value="prob">Maior chance de algum prêmio</option>
+              <option value="jackpot">Maior chance do prêmio principal</option>
+            </select>
+          </label>
+          <label className="muted" style={{ fontSize: 12 }}>Piso de chance (%)
+            <input name="piso" defaultValue={String(piso)} inputMode="numeric" className="inp" style={{ width: 70 }} />
           </label>
           <label className="muted" style={{ fontSize: 12 }}>Avisar a partir de (R$ por R$ 1)
             <input name="alerta_minimo" defaultValue={num(Number(minimo), 2)} inputMode="decimal" className="inp" style={{ width: 90 }} />
@@ -31,53 +51,94 @@ export async function Carteira({ mods }: { mods: Modalidade[] }) {
         </form>
       </div>
 
-      {rec && m ? (
+      {linhas.length > 0 ? (
         <>
-          <div className="row" style={{ margin: "14px 0 8px", gap: 14 }}>
-            {rec.jogar ? <span className="pill good" style={{ fontSize: 13 }}>APOSTAR</span> : <span className="pill bad" style={{ fontSize: 13 }}>NÃO APOSTAR</span>}
-            <span className="pill">melhor opção agora</span><b>{m.nome} · concurso {rec.concurso_alvo} · {dataBR(rec.data_sorteio)}</b>
-            <span className="muted">{rec.n_apostas} bilhetes de {brl(Number(rec.preco), 2)} = {brl(Number(rec.custo), 2)}</span>
-            <span className="muted">Retorno conservador: <b style={{ color: rec.jogar ? "var(--accent)" : "var(--bad)" }}>R$ {num(rec.ev_conservador, 2)}</b> por R$ 1</span>
+          <div className="row" style={{ gap: 12, margin: "14px 0 8px" }}>
+            <div className="stat"><b>{brl(res.custo, 2)}</b><span>custo total</span></div>
+            <div className="stat"><b>{brl(res.retorno_esperado, 2)}</b><span>retorno esperado (R$ {num(res.ev_por_real, 2)} por R$ 1)</span></div>
+            <div className="stat"><b>{pct(res.p_algum)}</b><span>chance de algum prêmio ({pct(res.p_algum_aleatorio)} com bilhetes ao acaso)</span></div>
+            <div className="stat"><b>{um(res.p_jackpot)}</b><span>chance de um prêmio máximo</span></div>
           </div>
-          <p style={{ margin: "0 0 10px", fontSize: 13.5 }}>
-            {rec.jogar
-              ? <>Retorno conservador de R$ {num(rec.ev_conservador, 2)} por R$ 1, acima do seu mínimo de R$ {num(Number(minimo), 2)}. Você foi avisado no celular.</>
-              : <>Nenhuma modalidade está acima do seu mínimo de R$ {num(Number(minimo), 2)} por R$ 1. Esta é a opção que menos perde, mas a recomendação é <b>não apostar</b>. Os bilhetes abaixo ficam registrados só para acompanhamento.</>}
-          </p>
-          <details>
-            <summary className="muted" style={{ cursor: "pointer", fontSize: 13 }}>{rec.jogar ? "Ver os bilhetes para apostar" : "Ver os bilhetes que seriam jogados (acompanhamento)"}</summary>
-            <div className="bilhetes">
-              {(rec.bilhetes as any[]).map((b, i) => (
-                <div key={i} className="row" style={{ gap: 8 }}><span className="muted mono" style={{ width: 26, fontSize: 12 }}>{String(i + 1).padStart(2, "0")}</span><Balls nums={b.dezenas} slug={m.slug} trevos={b.trevos} /></div>
-              ))}
-            </div>
-          </details>
+          {res.nota && <div className="note warn">{res.nota}</div>}
+          <div className="scroll">
+            <table className="mini">
+              <thead><tr><th>Loteria</th><th className="n">Concurso</th><th>Sorteio</th><th className="n">Bilhetes</th><th className="n">Custo</th><th className="n">Retorno esperado</th><th className="n">Chance de prêmio</th><th className="n">Prêmio máximo</th></tr></thead>
+              <tbody>
+                {linhas.map((l: any) => (
+                  <tr key={l.slug}>
+                    <td>{l.nome}{l.popularidade_usada ? <span className="pill mid" style={{ marginLeft: 6 }}>anti-multidão</span> : null}</td>
+                    <td className="n">{l.concurso}</td><td>{dataBR(l.data_sorteio)}</td>
+                    <td className="n">{l.n}</td><td className="n">{brl(l.custo, 2)}</td>
+                    <td className="n">{brl(l.retorno_esperado, 2)}</td>
+                    <td className="n">{pct(l.p_algum)}</td><td className="n">{um(l.p_jackpot)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {linhas.map((l: any) => {
+            const rec = abertas.find((r: any) => r.modalidade === l.slug);
+            const m = mods.find((x) => x.slug === l.slug);
+            if (!rec || !m) return null;
+            return (
+              <details key={l.slug} style={{ marginTop: 8 }}>
+                <summary className="muted" style={{ cursor: "pointer", fontSize: 13 }}>Bilhetes de {m.nome} ({l.n} para apostar)</summary>
+                <div className="bilhetes">
+                  {(rec.bilhetes as any[]).slice(0, l.n).map((b, i) => (
+                    <div key={i} className="row" style={{ gap: 8 }}><span className="muted mono" style={{ width: 26, fontSize: 12 }}>{String(i + 1).padStart(2, "0")}</span><Balls nums={b.dezenas} slug={m.slug} trevos={b.trevos} /></div>
+                  ))}
+                </div>
+              </details>
+            );
+          })}
         </>
       ) : (
-        <p className="muted">Calculando a primeira carteira…</p>
+        <p className="muted" style={{ margin: "14px 0" }}>{recs.length ? "Nenhuma loteria aberta cabe no orçamento agora." : "Calculando a primeira carteira…"}</p>
+      )}
+
+      {comp.length > 0 && (
+        <details style={{ marginTop: 12 }}>
+          <summary className="muted" style={{ cursor: "pointer", fontSize: 13 }}>Comparar os quatro objetivos com o mesmo orçamento</summary>
+          <div className="scroll" style={{ marginTop: 8 }}>
+            <table className="mini">
+              <thead><tr><th>Objetivo</th><th className="n">Custo</th><th className="n">Retorno esperado</th><th className="n">Chance de algum prêmio</th><th className="n">Prêmio máximo</th></tr></thead>
+              <tbody>{comp.map((c: any) => (
+                <tr key={c.objetivo} className={c.objetivo === plano.objetivo ? "hl" : ""}>
+                  <td>{c.rotulo}</td><td className="n">{brl(c.custo, 2)}</td><td className="n">{brl(c.retorno_esperado, 2)}</td>
+                  <td className="n">{pct(c.p_algum)}</td><td className="n">{um(c.p_jackpot)}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <p className="muted" style={{ fontSize: 12.5 }}>Honestidade: misturar loterias não eleva o retorno esperado acima do da melhor loteria. A mistura só troca retorno por chance de ganhar algo. As probabilidades são calculadas para bilhetes independentes (a do plano usa simulação com os bilhetes espalhados, um pouco maior).</p>
+        </details>
       )}
 
       {recs.length > 0 && (
-        <div className="scroll" style={{ marginTop: 12 }}>
-          <table className="mini">
-            <thead><tr><th>Loteria</th><th className="n">Concurso</th><th>Sorteio</th><th>Indicação fecha</th><th className="n">Bilhetes</th><th className="n">Retorno conservador</th><th>Situação</th></tr></thead>
-            <tbody>
-              {recs.map((r: any) => {
-                const mm = mods.find((x) => x.slug === r.modalidade);
-                const fechada = new Date(r.prazo).getTime() <= Date.now();
-                return (
-                  <tr key={r.id} className={r.id === rec?.id ? "hl" : ""}>
-                    <td>{mm?.nome}</td><td className="n">{r.concurso_alvo}</td><td>{dataBR(r.data_sorteio)}</td>
-                    <td className="muted">{new Date(r.prazo).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}{fechada ? " · congelada" : ""}</td>
-                    <td className="n">{r.n_apostas} · {brl(Number(r.custo), 2)}</td>
-                    <td className="n" style={{ color: r.jogar ? "var(--accent)" : undefined }}>R$ {num(r.ev_conservador, 2)}</td>
-                    <td>{r.jogar ? <span className="pill good">apostar</span> : <span className="pill">não apostar</span>}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <details style={{ marginTop: 12 }}>
+          <summary className="muted" style={{ cursor: "pointer", fontSize: 13 }}>As 9 loterias (referência e acompanhamento)</summary>
+          <div className="scroll" style={{ marginTop: 8 }}>
+            <table className="mini">
+              <thead><tr><th>Loteria</th><th className="n">Concurso</th><th>Sorteio</th><th>Indicação fecha</th><th className="n">Na carteira</th><th className="n">Retorno conservador</th><th>Situação</th></tr></thead>
+              <tbody>
+                {recs.map((r: any) => {
+                  const mm = mods.find((x) => x.slug === r.modalidade);
+                  const fechada = new Date(r.prazo).getTime() <= Date.now();
+                  const nc = Number(r.n_carteira ?? 0);
+                  return (
+                    <tr key={r.id}>
+                      <td>{mm?.nome}</td><td className="n">{r.concurso_alvo}</td><td>{dataBR(r.data_sorteio)}</td>
+                      <td className="muted">{new Date(r.prazo).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}{fechada ? " · congelada" : ""}</td>
+                      <td className="n">{nc > 0 ? `${nc} · ${brl(Number(r.custo_carteira), 2)}` : "—"}</td>
+                      <td className="n" style={{ color: nc > 0 ? "var(--accent)" : undefined }}>R$ {num(r.ev_conservador, 2)}</td>
+                      <td>{nc > 0 ? <span className="pill good">apostar</span> : <span className="pill">acompanhamento</span>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </details>
       )}
 
       <details style={{ marginTop: 12 }}>
@@ -85,7 +146,7 @@ export async function Carteira({ mods }: { mods: Modalidade[] }) {
         <ol style={{ fontSize: 13.5, lineHeight: 1.7, margin: "8px 0" }}>
           <li>Instale o app gratuito <b>ntfy</b> (App Store ou Google Play). Não precisa criar conta.</li>
           <li>Toque em <b>+</b> e assine o tópico: <code className="mono" style={{ background: "var(--panel2)", padding: "2px 6px", borderRadius: 4 }}>{prefs?.ntfy_topico ?? "—"}</code></li>
-          <li>Pronto. Você recebe um aviso quando houver uma carteira acima do seu mínimo, e outro se um bilhete indicado for premiado.</li>
+          <li>Pronto. Você recebe um aviso por loteria da carteira acima do seu mínimo, e outro se um bilhete indicado for premiado.</li>
         </ol>
         <form action={testarAviso}><button className="btn ghost" type="submit">Enviar aviso de teste</button></form>
       </details>

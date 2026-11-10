@@ -16,6 +16,47 @@ function veredito(z: number | null, n: number) {
   return <span className="pill">igual ao acaso</span>;
 }
 
+
+// Cauda normal bilateral (Abramowitz-Stegun) e correção de Benjamini–Hochberg (FDR)
+function pBilateral(z: number) {
+  const a = Math.abs(z), t = 1 / (1 + 0.2316419 * a);
+  const d = 0.3989423 * Math.exp((-a * a) / 2);
+  const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+  return Math.min(1, 2 * p);
+}
+function qValores(ps: number[]) {
+  const m = ps.length, ord = ps.map((p, i) => [p, i] as [number, number]).sort((a, b) => a[0] - b[0]);
+  const q = new Array(m).fill(1);
+  let min = 1;
+  for (let k = m - 1; k >= 0; k--) { min = Math.min(min, (ord[k][0] * m) / (k + 1)); q[ord[k][1]] = min; }
+  return q;
+}
+
+function TabelaRetorno({ rows, qmap }: { rows: any[]; qmap: Map<string, number> }) {
+  if (!rows.length) return <div className="note">Sem dados ainda.</div>;
+  return (
+    <div className="card scroll">
+      <table>
+        <thead><tr><th>Estratégia</th><th className="n">Jogos</th><th className="n">Retorno por R$ 1 (faixas abaixo do prêmio máximo)</th><th className="n">Diferença vs. aleatório</th><th className="n">z</th><th className="n">q (FDR)</th><th>Veredito</th></tr></thead>
+        <tbody>{rows.map((r) => {
+          const qv = qmap.get(`${r.modalidade}|${r.estrategia}`);
+          return (
+            <tr key={r.estrategia}>
+              <td>{NOMES_ESTRATEGIA[r.estrategia] ?? r.estrategia}</td>
+              <td className="n">{num(r.n, 0)}</td>
+              <td className="n">R$ {num(r.retorno_por_real, 3)}</td>
+              <td className="n" style={{ color: r.estrategia === "aleatorio" ? undefined : r.dif_medio > 0 ? "var(--accent)" : "var(--bad)" }}>{r.estrategia === "aleatorio" ? "—" : `${r.dif_medio > 0 ? "+" : ""}${num(r.dif_medio, 4)}`}</td>
+              <td className="n">{r.z_vs_aleatorio == null ? "—" : num(r.z_vs_aleatorio, 2)}</td>
+              <td className="n">{qv == null ? "—" : num(qv, 3)}</td>
+              <td>{r.estrategia === "aleatorio" ? <span className="pill">régua</span> : qv != null && qv < 0.05 && r.dif_medio > 0 ? <span className="pill good">ganho real</span> : <span className="pill">sem evidência</span>}</td>
+            </tr>
+          );
+        })}</tbody>
+      </table>
+    </div>
+  );
+}
+
 function Grafico({ serie, banda }: { serie: any[]; banda: number }) {
   if (!serie.length) return <div className="note">Sem dados de evolução ainda.</div>;
   const W = 1100, H = 260, P = 34;
@@ -77,10 +118,20 @@ export default async function Placar({ searchParams }: { searchParams: Promise<R
   const mods = await q<Modalidade>("modalidades?select=*&order=ordem");
   const m = sp.m ?? "megasena";
   const mod = mods.find((x) => x.slug === m);
-  const [placar, serie] = await Promise.all([
+  const [placar, serie, retTodos, hipoteses, modelos] = await Promise.all([
     q(`v_placar?select=*&modalidade=eq.${m}&order=z_score.desc`, 300),
     rpc("evolucao", { p_mod: m, p_origem: "backtest", p_pontos: 160 }),
+    q("mv_retorno?select=*&origem=eq.backtest", 300),
+    q("v_hipoteses?select=*", 300),
+    q("popularidade_modelo?select=modalidade,faixa,r_oos,t_oos,ganho_oos,z_ganho,usar,elasticidade,elasticidade_ok,detalhes,atualizado_em", 300),
   ]);
+  // FDR de Benjamini–Hochberg sobre TODAS as comparações do backtest (9 modalidades × estratégias, exceto o aleatório)
+  const comps = retTodos.filter((r: any) => r.estrategia !== "aleatorio" && r.z_vs_aleatorio != null);
+  const qs = qValores(comps.map((r: any) => pBilateral(Number(r.z_vs_aleatorio))));
+  const qmap = new Map<string, number>(comps.map((r: any, i: number) => [`${r.modalidade}|${r.estrategia}`, qs[i]]));
+  const retMod = retTodos.filter((r: any) => r.modalidade === m).sort((a: any, b: any) => Number(b.retorno_por_real) - Number(a.retorno_por_real));
+  const nomeMod = (slug: string) => mods.find((x) => x.slug === slug)?.nome ?? slug;
+  const modeloAtual = modelos.find((x: any) => x.modalidade === m);
   const bt = placar.filter((p: any) => p.origem === "backtest");
   const av = placar.filter((p: any) => p.origem === "ao_vivo");
   const banda = mod ? 2 * Math.sqrt(mod.var_acertos / 50) : 0.2;
@@ -97,7 +148,7 @@ export default async function Placar({ searchParams }: { searchParams: Promise<R
           <li><b>Depois do sorteio</b>, cada escolha é conferida e entra na conta da sua estratégia.</li>
           <li><b>O aleatório é a régua.</b> Ele escolhe números ao acaso; qualquer estratégia que não o supere com folga não tem poder de previsão, por mais lógica que pareça.</li>
           <li><b>O adaptativo aprende.</b> Antes de cada concurso ele olha o desempenho dos últimos 100 concursos de cada estratégia e copia a líder. Se surgir um padrão real, ele o captura sozinho; se ficar colado ao aleatório, é sinal de que não há padrão a capturar.</li>
-          <li><b>O veredito é estatístico.</b> O índice <b>z</b> mede se a diferença para o acaso é real ou sorte. Só z ≥ 3 conta como sinal, porque com 7 estratégias × 9 modalidades alguns z entre 2 e 3 aparecem por pura sorte (veja o próprio aleatório).</li>
+          <li><b>O veredito é estatístico.</b> O índice <b>z</b> mede se a diferença para o acaso é real ou sorte. Só z ≥ 3 conta como sinal na tabela de acertos, porque com 7 estratégias × 9 modalidades alguns z entre 2 e 3 aparecem por pura sorte. Na tabela de R$ usamos a correção de falsas descobertas (FDR).</li>
         </ol>
         <div className="row" style={{ gap: 12, marginTop: 6 }}>
           <div className="stat"><b>Automático</b><span>nenhuma ação sua é necessária</span></div>
@@ -114,6 +165,42 @@ export default async function Placar({ searchParams }: { searchParams: Promise<R
 
       <h2>Backtest walk-forward (todo o histórico)</h2>
       <TabelaPlacar rows={bt} />
+
+      <h2>Retorno em R$ por método (backtest)</h2>
+      <p className="muted" style={{ fontSize: 13, marginTop: -4 }}>Acertar mais números não é o mesmo que ganhar mais dinheiro. Aqui cada método é medido pelo que teria pago por R$ 1 apostado nas faixas abaixo do prêmio máximo (o prêmio máximo é raro demais para medir). A comparação com o aleatório é pareada, concurso a concurso. O q é a probabilidade ajustada por comparações múltiplas ({comps.length} testes); só q &lt; 0,05 com diferença positiva conta como ganho real.</p>
+      <TabelaRetorno rows={retMod} qmap={qmap} />
+
+      <h2>Hipóteses pré-registradas (teste adiante, sem olhar o passado)</h2>
+      <p className="muted" style={{ fontSize: 13, marginTop: -4 }}>Fixadas antes dos próximos sorteios: se as dezenas mais frequentes até hoje continuam acertando acima do acaso. Só vale o que acontece depois da data de registro.</p>
+      <div className="card scroll">
+        {hipoteses.length === 0 ? <div className="note">Ainda sem sorteios posteriores ao registro.</div> : (
+          <table>
+            <thead><tr><th>Loteria</th><th>Hipótese</th><th className="n">Sorteios</th><th className="n">Média de acertos</th><th className="n">Esperado pelo acaso</th><th className="n">z</th></tr></thead>
+            <tbody>{hipoteses.map((h: any, i: number) => (
+              <tr key={i}><td>{nomeMod(h.modalidade)}</td><td>{h.descricao ?? h.hipotese ?? "dezenas mais frequentes"}</td><td className="n">{num(h.n, 0)}</td><td className="n">{num(h.media, 3)}</td><td className="n">{num(h.esperado, 3)}</td><td className="n">{h.z == null ? "—" : num(h.z, 2)}</td></tr>
+            ))}</tbody>
+          </table>
+        )}
+      </div>
+
+      <h2>Modelo de popularidade (o que a multidão joga)</h2>
+      <p className="muted" style={{ fontSize: 13, marginTop: -4 }}>Estimado do valor pago por ganhador: quando saem números muito jogados há mais ganhadores e o prêmio por cabeça cai. Só entra nos bilhetes se prever o valor pago fora da amostra <b>e</b> bilhetes impopulares renderem mais de forma significativa (z ≥ 1,64) num teste separado. Isso não aumenta a chance de acertar; só reduz a divisão do prêmio.</p>
+      <div className="card scroll">
+        <table>
+          <thead><tr><th>Loteria</th><th>Faixa usada</th><th className="n">Correlação fora da amostra</th><th className="n">Ganho no teste</th><th className="n">z</th><th className="n">Elasticidade das vendas</th><th>Usado nos bilhetes?</th></tr></thead>
+          <tbody>{modelos.map((x: any) => (
+            <tr key={x.modalidade} className={x.modalidade === m ? "hl" : ""}>
+              <td>{nomeMod(x.modalidade)}</td><td>{x.faixa ?? "—"}</td>
+              <td className="n">{x.r_oos == null ? "—" : num(x.r_oos, 2)}</td>
+              <td className="n">{x.ganho_oos == null ? "—" : `${num(x.ganho_oos * 100, 1)}%`}</td>
+              <td className="n">{x.z_ganho == null ? "—" : num(x.z_ganho, 2)}</td>
+              <td className="n">{x.elasticidade_ok ? num(x.elasticidade, 2) : "proporcional (1,0)"}</td>
+              <td>{x.usar ? <span className="pill good">sim</span> : <span className="pill" title={x.detalhes?.motivo}>não</span>}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      {modeloAtual && !modeloAtual.usar && <p className="muted" style={{ fontSize: 12.5 }}>{nomeMod(m)}: {modeloAtual.detalhes?.motivo}.</p>}
 
       <h2>Evolução: desvio médio móvel (50 concursos) em relação ao acaso</h2>
       <p className="muted" style={{ fontSize: 13, marginTop: -4 }}>Linha acima de zero = acertando mais que o acaso naquele período. Dentro da faixa cinza = flutuação normal. Uma estratégia com poder real ficaria consistentemente acima da faixa.</p>

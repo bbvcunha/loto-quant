@@ -16,5 +16,5 @@ export async function rpcAdmin<T = any>(fn: string, args: Record<string, unknown
   return t ? (JSON.parse(t) as T) : null;
 }
 
-export type Preferencias = { orcamento: string; alerta_minimo: string; ntfy_topico: string };
+export type Preferencias = { orcamento: string; alerta_minimo: string; ntfy_topico: string; objetivo?: string; piso?: string };
 export const lerPreferencias = () => rpcAdmin<Preferencias>("ler_preferencias");
