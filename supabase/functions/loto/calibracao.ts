@@ -238,7 +238,7 @@ export function ajustarPopularidade(mod: Mod & { preco: number }, draws: DrawR[]
   return {
     usar, faixa: faixa.label, h: faixa.h, n_obs: n, lambda, r_oos: rOOS, t_oos: tOOS,
     escore, erro, ganho_oos: ganho, z_ganho: zG, retorno_aleatorio: rA, retorno_impopular: rI, n_teste: teste.length,
-    motivo: usar ? "validado fora da amostra" : tOOS < 3 ? "não prevê o valor pago fora da amostra (t < 3)" : "bilhetes impopulares não renderam mais no teste",
+    motivo: usar ? "validado fora da amostra" : tOOS < 3 ? "não prevê o valor pago fora da amostra (t < 3)" : ganho != null && ganho > 0 ? "ganho no teste de bolso sem significância (z < 1,64)" : "bilhetes impopulares não renderam mais no teste",
   };
 }
 
