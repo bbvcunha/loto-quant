@@ -40,8 +40,10 @@ end $$;
 select cron.alter_job((select jobid from cron.job where jobname = 'loto-backfill'), schedule := '50 * * * *')
 where exists (select 1 from cron.job where jobname = 'loto-backfill');
 
--- 5) Configuração opcional (preencher à mão em private.config, sem commitar valores):
+-- 5) Novo padrão aprovado em 11/12/2026: objetivo "maior retorno esperado"
+update private.config set valor = 'ev', atualizado_em = now() where chave = 'pref_objetivo';
+
+-- 6) Configuração opcional (preencher à mão em private.config, sem commitar valores):
 --    firecrawl_key               chave da API do Firecrawl: fonte reserva quando a ponte Apps Script recebe 403
 --    firecrawl_max_por_execucao  limite de consultas pagas por execução (padrão 12)
 --    ntfy_token                  token do ntfy, se o tópico for protegido
---    pref_objetivo               trocar para 'ev' (o valor salvo hoje é 'equilibrado')

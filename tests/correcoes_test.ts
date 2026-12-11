@@ -81,6 +81,15 @@ Deno.test("régua exata: bilhetes ao acaso ficam em torno de zero", () => {
   assert(Math.abs(l.z!) < 4, `z=${l.z}`);
 });
 
+Deno.test("régua exata: estratégia sem nenhum prêmio em 3000 concursos não vira z absurdo", () => {
+  // Mega: ~1,3 quadra esperada em 3000 bilhetes. Zero prêmios é comum e não pode parecer um desastre estatístico.
+  const draws = Array.from({ length: 3000 }, (_, i) => ({ concurso: i + 1, dezenas: [1, 2, 3, 4, 5, 6], dezenas_2: null, trevos: null, rateio: rateioMega }));
+  const preds = draws.map((d) => ({ concurso_alvo: d.concurso, estrategia: "x", dezenas: [55, 56, 57, 58, 59, 60], trevos: null }));
+  const [l] = agregarRetorno(mega as any, draws, preds, "backtest");
+  assertEquals(l.retorno_por_real, 0);
+  assert(l.z! > -4 && l.z! < 0, `z=${l.z}`);
+});
+
 const jsonCaixa = {
   acumulado: true, dataApuracao: "10/12/2026", dataProximoConcurso: "13/12/2026", dezenasSorteadasOrdemSorteio: ["12", "08", "60", "33", "37", "39"],
   indicadorConcursoEspecial: 1, listaDezenas: ["08", "12", "33", "37", "39", "60"], listaDezenasSegundoSorteio: null,
