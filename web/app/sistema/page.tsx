@@ -1,24 +1,26 @@
 import { q, dataBR } from "@/lib/db";
+import { AvisoColeta } from "../Avisos";
 
 export const dynamic = "force-dynamic";
 
 export default async function Sistema() {
   const [exe, prox] = await Promise.all([
     q("execucoes?select=*&order=iniciado_em.desc&limit=60", 30),
-    q("v_proximos?select=modalidade,nome,ultimo_concurso,ultima_data,atualizado_em&order=ordem", 30),
+    q("v_proximos?select=modalidade,nome,ultimo_concurso,ultima_data,atualizado_em,proximo_concurso,data_proximo&order=ordem", 30),
   ]);
   return (
     <>
       <h1>Sistema</h1>
-      <p className="sub">Saúde da automação: coleta de resultados (a cada hora), geração de previsões e conferência.</p>
+      <p className="sub">Saúde da automação: coleta de resultados (a cada hora), geração de previsões e conferência. Uma execução com qualquer falha parcial aparece como erro.</p>
+      <AvisoColeta prox={prox.map((p: any) => ({ ...p }))} />
       <h2>Metodologia da carteira</h2>
       <div className="card">
         <ol className="passos">
           <li><b>A chance de um bilhete é fixa.</b> Nenhum método muda a probabilidade de acertar de um bilhete; o backtest mede se algum padrão do passado a altera (até agora, não).</li>
           <li><b>Retorno por R$ 1 é constante dentro de uma loteria.</b> Misturar loterias dá a média ponderada, nunca mais que a melhor; o que muda é a distribuição: chance de algum prêmio e chance do prêmio máximo.</li>
           <li><b>Bilhetes espalhados.</b> Os bilhetes de uma carteira são montados para repetir o mínimo de combinações de acertos entre si, elevando a chance de algum prêmio com o mesmo custo (por exemplo, Dia de Sorte com 40 bilhetes: de 69,6% para cerca de 77%).</li>
-          <li><b>Anti-multidão, só se validado.</b> A popularidade de cada número é estimada pelo valor pago por ganhador (regressão ridge, sem tendência) e só é aplicada se passar em teste fora da amostra (z ≥ 1,64). Calibração semanal, aos domingos.</li>
-          <li><b>Divisão do orçamento</b> por objetivo: maior retorno, maior chance de algum prêmio, maior chance do prêmio máximo, ou equilibrado (máximo retorno com piso de chance, padrão 85%).</li>
+          <li><b>Anti-multidão.</b> A popularidade de cada número é estimada pelo valor pago por ganhador (regressão ridge, sem tendência) e é aplicada sempre que prevê o valor pago fora da amostra (t ≥ 3); custa nada em chance de acerto. Calibração semanal, aos domingos.</li>
+          <li><b>Orçamento por rodada</b> (semana do sorteio): só recebe dinheiro a loteria com retorno esperado conservador por R$ 1 acima do seu limiar; o que já congelou na semana é descontado. Objetivo padrão: maior retorno esperado.</li>
           <li><b>Validação:</b> correção de comparações múltiplas (FDR) no placar em R$ e hipóteses pré-registradas testadas só em sorteios futuros.</li>
         </ol>
       </div>

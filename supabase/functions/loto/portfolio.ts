@@ -11,10 +11,10 @@ import { acertosTrevos, contar, premiavel } from "./jogo.ts";
 
 export type Objetivo = "ev" | "prob" | "jackpot" | "equilibrado";
 export const OBJETIVOS: Record<Objetivo, string> = {
-  ev: "Maior retorno esperado",
-  prob: "Maior chance de algum prêmio",
+  ev: "Maior retorno esperado (recomendado)",
+  prob: "Mais prêmios pequenos (reduz o retorno)",
   jackpot: "Maior chance do prêmio principal",
-  equilibrado: "Equilibrado (máximo retorno com piso de chance)",
+  equilibrado: "Retorno com piso de chance de prêmio (reduz o retorno)",
 };
 
 export type Opcao = { slug: string; preco: number; p_premio: number; p_jackpot: number; ev: number };
@@ -157,3 +157,47 @@ export function simularCobertura(mod: Mod, bilhetes: Bilhete[], semente: string,
 }
 
 export const pAlgumCarteira = (ps: number[]) => 1 - ps.reduce((a, p) => a * (1 - p), 1);
+
+// ---------- Rodada: teto de orçamento + limiar de retorno ----------
+// A rodada é a semana do sorteio (segunda a domingo). O orçamento vale para a rodada inteira: o que já foi indicado e
+// congelou naquela semana é descontado antes de alocar o resto. Só recebe dinheiro a loteria cujo retorno esperado
+// conservador por R$ 1 for >= limiar. Abaixo do limiar a resposta honesta é "não apostar".
+export function semanaDe(data: string): string {
+  const d = new Date(`${data}T12:00:00Z`);
+  const dow = (d.getUTCDay() + 6) % 7; // 0 = segunda
+  return new Date(d.getTime() - dow * 86400e3).toISOString().slice(0, 10);
+}
+
+export type Candidata = Opcao & { data_sorteio: string };
+export type Plano = {
+  n: Record<string, number>; viavel: boolean; nota: string;
+  rodadas: { semana: string; orcamento: number; comprometido: number; saldo: number; gasto: number }[];
+  elegiveis: string[]; melhor: { slug: string; ev: number } | null;
+};
+
+export function planejar(
+  cand: Candidata[], orcamento: number, comprometido: Record<string, number>, objetivo: Objetivo, piso: number, limiar: number,
+): Plano {
+  const melhor = cand.reduce<{ slug: string; ev: number } | null>((b, c) => (!b || c.ev > b.ev ? { slug: c.slug, ev: c.ev } : b), null);
+  const eleg = cand.filter((c) => c.ev >= limiar);
+  const n: Record<string, number> = {};
+  const rodadas: Plano["rodadas"] = [];
+  const notas: string[] = [];
+  let viavel = true;
+  const semanas = [...new Set(cand.map((c) => semanaDe(c.data_sorteio)))].sort();
+  for (const s of semanas) {
+    const comp = comprometido[s] ?? 0;
+    const saldo = Math.max(0, orcamento - comp);
+    const ops = eleg.filter((c) => semanaDe(c.data_sorteio) === s);
+    const a = ops.length && saldo > 0 ? alocar(ops, saldo, objetivo, piso) : null;
+    if (a) { Object.assign(n, a.n); viavel = viavel && a.viavel; if (a.nota) notas.push(a.nota); }
+    rodadas.push({ semana: s, orcamento, comprometido: comp, saldo, gasto: a?.gasto ?? 0 });
+    if (ops.length && saldo <= 0) notas.push(`orçamento da semana de ${s.split("-").reverse().join("/")} já comprometido`);
+  }
+  if (!eleg.length) {
+    notas.unshift(melhor
+      ? `nenhuma loteria aberta devolve R$ ${limiar.toFixed(2).replace(".", ",")} ou mais por R$ 1; a melhor agora devolve R$ ${melhor.ev.toFixed(2).replace(".", ",")}. Recomendação: não apostar`
+      : "nenhuma loteria aberta");
+  }
+  return { n, viavel, nota: notas.join("; "), rodadas, elegiveis: eleg.map((c) => c.slug), melhor };
+}

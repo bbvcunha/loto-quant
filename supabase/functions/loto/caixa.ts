@@ -15,6 +15,9 @@ export type Concurso = {
   valor_acumulado_proximo?: number | null;
   data_proximo?: string | null;
   concurso_proximo?: number | null;
+  valor_arrecadado?: number | null;
+  valor_acumulado_especial?: number | null;
+  concurso_especial?: boolean | null;
   fonte: string;
 };
 
@@ -30,6 +33,57 @@ export async function relay(base: string, token: string, params: Record<string, 
   return j;
 }
 
+// ---------- Busca na Caixa com fontes em cascata ----------
+// A Caixa bloqueia IPs de nuvem. Ordem: (1) ponte Apps Script; (2) Firecrawl com saída no Brasil, só para os caminhos
+// que a ponte não trouxe e só se houver `firecrawl_key` em private.config. Cada resultado diz de qual fonte veio.
+export type Resposta = { status: number; data?: any; fonte?: string; erro?: string };
+
+// `reserva`: caminhos que podem usar a fonte paga quando a ponte falhar (padrão: todos).
+export async function buscarCaixa(cfg: Record<string, string>, paths: string[], reserva?: string[]): Promise<Record<string, Resposta>> {
+  const out: Record<string, Resposta> = {};
+  if (!paths.length) return out;
+  try {
+    const r = await relay(cfg.relay_url, cfg.relay_token, { action: "caixa", paths: paths.join(",") });
+    for (const p of paths) out[p] = { ...(r.results?.[p] ?? { status: 0 }), fonte: "ponte" };
+  } catch (e) {
+    for (const p of paths) out[p] = { status: 0, fonte: "ponte", erro: String(e instanceof Error ? e.message : e) };
+  }
+  const podeReserva = new Set(reserva ?? paths);
+  const faltam = paths.filter((p) => out[p].status !== 200 && podeReserva.has(p));
+  if (faltam.length && cfg.firecrawl_key) {
+    const lim = Math.max(0, Number(cfg.firecrawl_max_por_execucao ?? 12));
+    for (const p of faltam.slice(0, lim)) {
+      const r = await viaFirecrawl(cfg.firecrawl_key, p);
+      if (r.status === 200) out[p] = r;
+      else out[p] = { ...out[p], erro: `${out[p].erro ?? "ponte " + out[p].status}; firecrawl ${r.status}${r.erro ? " " + r.erro : ""}` };
+    }
+  }
+  return out;
+}
+
+async function viaFirecrawl(key: string, path: string): Promise<Resposta> {
+  try {
+    const r = await fetch("https://api.firecrawl.dev/v2/scrape", {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        url: `https://servicebus2.caixa.gov.br/portaldeloterias/api/${path}`,
+        formats: ["rawHtml"], location: { country: "BR" }, maxAge: 0, onlyMainContent: false,
+      }),
+      signal: AbortSignal.timeout(45000),
+    });
+    const j = await r.json().catch(() => null);
+    const raw = j?.data?.rawHtml ?? j?.data?.html;
+    const st = Number(j?.data?.metadata?.statusCode ?? r.status);
+    if (!r.ok || !raw || st !== 200) return { status: st || r.status, fonte: "firecrawl", erro: j?.error ? String(j.error).slice(0, 120) : undefined };
+    // O Firecrawl devolve o JSON da Caixa como texto; às vezes embrulhado em <pre>.
+    const t = String(raw), i = t.indexOf("{"), f = t.lastIndexOf("}");
+    return { status: 200, data: JSON.parse(t.slice(i, f + 1)), fonte: "firecrawl" };
+  } catch (e) {
+    return { status: 0, fonte: "firecrawl", erro: String(e instanceof Error ? e.message : e).slice(0, 120) };
+  }
+}
+
 const ints = (a: unknown): number[] | null => {
   if (!a) return null;
   const arr = Array.isArray(a) ? a : String(a).trim().split(/[\s,;-]+/);
@@ -43,6 +97,7 @@ const brDate = (s: string | null | undefined): string | null => {
   const iso = String(s).match(/^(\d{4})-(\d{2})-(\d{2})/);
   return iso ? `${iso[1]}-${iso[2]}-${iso[3]}` : null;
 };
+const num = (v: unknown): number | null => (v == null || v === "" || Number.isNaN(Number(v)) ? null : Number(v));
 const limpa = (s: unknown): string | null => {
   const t = String(s ?? "").replace(/\u0000/g, "").trim();
   return t ? t : null;
@@ -75,6 +130,10 @@ export function deApi(slug: string, d: any, fonte: string): Concurso {
     valor_acumulado_proximo: d.valorAcumuladoProximoConcurso ?? null,
     data_proximo: brDate(d.dataProximoConcurso),
     concurso_proximo: d.numeroConcursoProximo ?? null,
+    valor_arrecadado: num(d.valorArrecadado),
+    valor_acumulado_especial: num(d.valorAcumuladoConcursoEspecial),
+    // indicadorConcursoEspecial: 1 = concurso normal, 2 = especial (Mega da Virada, Quina de São João...)
+    concurso_especial: d.indicadorConcursoEspecial == null ? null : Number(d.indicadorConcursoEspecial) === 2,
     fonte,
   };
 }
