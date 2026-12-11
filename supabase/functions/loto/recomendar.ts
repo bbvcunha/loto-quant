@@ -2,7 +2,8 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { gerarBilhetes, type Mod } from "./motor.ts";
 import { conferir } from "./premios.ts";
-import { alocar, OBJETIVOS, pAlgumCarteira, pAlgumFormula, simularCobertura, type Objetivo, type Opcao } from "./portfolio.ts";
+import { OBJETIVOS, pAlgumCarteira, pAlgumFormula, planejar, semanaDe, simularCobertura, type Candidata, type Objetivo } from "./portfolio.ts";
+import { agoraBRT, atrasadas, avisarUmaVez, type Proximo } from "./saude.ts";
 
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dataBR = (s: string | null) => (s ? s.split("-").reverse().join("/") : "—");
@@ -12,10 +13,13 @@ export async function avisar(cfg: Record<string, string>, titulo: string, mensag
   if (!topico) return false;
   const r = await fetch("https://ntfy.sh", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    // Com `ntfy_token` em private.config o tópico pode ser protegido (ntfy com conta); sem ele, o nome do tópico é o segredo.
+    headers: { "content-type": "application/json", ...(cfg.ntfy_token ? { authorization: `Bearer ${cfg.ntfy_token}` } : {}) },
     body: JSON.stringify({ topic: topico, title: titulo, message: mensagem, tags, priority: prioridade, click: cfg.site_url }),
-  });
-  return r.ok;
+    signal: AbortSignal.timeout(10000),
+  }).catch(() => null);
+  if (!r?.ok) console.error("ntfy falhou", r?.status);
+  return !!r?.ok;
 }
 
 // Confere as recomendações cujo sorteio já tem resultado
@@ -56,9 +60,11 @@ const prazoDe = (data: string) => new Date(new Date(`${data}T${String(HORA_SORTE
 
 export async function recomendar(sb: SupabaseClient, cfg: Record<string, string>) {
   const avaliadas = await avaliar(sb, cfg);
-  const orcamento = Number(cfg.pref_orcamento ?? 50);
+  const orcamento = Number(cfg.pref_orcamento ?? 100);
+  // Limiar de retorno: só indica aposta (e só avisa) quando o retorno esperado conservador por R$ 1 for >= limiar.
   const minimo = Number(cfg.pref_alerta_minimo ?? 1);
-  const objetivo = (["ev", "prob", "jackpot", "equilibrado"].includes(cfg.pref_objetivo) ? cfg.pref_objetivo : "equilibrado") as Objetivo;
+  // Padrão: maior retorno esperado. Os outros objetivos trocam retorno por frequência de prêmios pequenos.
+  const objetivo = (["ev", "prob", "jackpot", "equilibrado"].includes(cfg.pref_objetivo) ? cfg.pref_objetivo : "ev") as Objetivo;
   const piso = Math.min(0.99, Math.max(0.5, Number(cfg.pref_piso ?? 0.85)));
 
   const [{ data: mods }, { data: prox }, { data: modelos }, { data: pops }] = await Promise.all([
@@ -77,29 +83,45 @@ export async function recomendar(sb: SupabaseClient, cfg: Record<string, string>
   };
 
   const agora = Date.now();
+  // Dados velhos: loterias cujo resultado já deveria estar na base. Ficam fora de qualquer indicação.
+  const atras = new Set(atrasadas((prox ?? []) as Proximo[], agora).map((p) => p.modalidade));
   const candidatas: { m: any; p: any; evReal: number; evCons: number; prazo: Date }[] = [];
   const congeladas: string[] = [];
   for (const p of prox ?? []) {
-    if (!p.data_proximo) continue;
+    if (!p.data_proximo || atras.has(p.modalidade)) continue;
     const prazo = prazoDe(p.data_proximo);
     if (agora >= prazo.getTime()) { congeladas.push(`${p.modalidade}/${p.proximo_concurso}`); continue; }
     const m = mods!.find((x: any) => x.slug === p.modalidade);
     const { data: ev } = await sb.from("ev_snapshots").select("*")
       .eq("modalidade", p.modalidade).eq("concurso_alvo", p.proximo_concurso).maybeSingle();
-    if (!ev || !m || Math.floor(orcamento / Number(m.preco)) < 1) continue;
+    if (!ev || !m) continue;
     const evReal = Number(ev.detalhes?.ev_total_por_real ?? 0);
     candidatas.push({ m, p, evReal, evCons: Number(ev.ev_conservador ?? evReal), prazo });
   }
 
-  // Divisão do orçamento entre as loterias ainda abertas, conforme o objetivo escolhido
-  const opcoes: Opcao[] = candidatas.map((c) => ({
+  // Teto da rodada: o que já congelou como "apostar" na semana do sorteio é descontado do orçamento.
+  const semanas = [...new Set(candidatas.map((c) => semanaDe(c.p.data_proximo)))];
+  const comprometido: Record<string, number> = {};
+  if (semanas.length) {
+    const ini = semanas.reduce((a, b) => (a < b ? a : b));
+    const { data: feitas } = await sb.from("recomendacoes").select("data_sorteio,custo_carteira,n_carteira,prazo,ativa")
+      .gte("data_sorteio", ini).gt("n_carteira", 0).lte("prazo", new Date(agora).toISOString());
+    for (const r of feitas ?? []) {
+      if (r.ativa === false) continue;
+      const s = semanaDe(String(r.data_sorteio).slice(0, 10));
+      comprometido[s] = (comprometido[s] ?? 0) + Number(r.custo_carteira ?? 0);
+    }
+  }
+  const opcoes: Candidata[] = candidatas.map((c) => ({
     slug: c.m.slug, preco: Number(c.m.preco), p_premio: Number(c.m.p_premio), p_jackpot: Number(c.m.p_jackpot), ev: c.evCons,
+    data_sorteio: c.p.data_proximo,
   }));
-  const plano = alocar(opcoes, orcamento, objetivo, piso);
+  const plano = planejar(opcoes, orcamento, comprometido, objetivo, piso, minimo);
+  const elegiveis = opcoes.filter((o) => plano.elegiveis.includes(o.slug));
   const comparativo = (Object.keys(OBJETIVOS) as Objetivo[]).map((ob) => {
-    const a = ob === objetivo ? plano : alocar(opcoes, orcamento, ob, piso);
+    const a = ob === objetivo ? { n: plano.n, viavel: plano.viavel } : planejar(opcoes, orcamento, comprometido, ob, piso, minimo);
     let custo = 0, ev = 0, jack = 0, naoPremio = 1;
-    for (const o of opcoes) {
+    for (const o of elegiveis) {
       const n = a.n[o.slug] ?? 0;
       custo += n * o.preco; ev += n * o.preco * o.ev; jack += n * o.p_jackpot; naoPremio *= Math.pow(1 - o.p_premio, n);
     }
@@ -110,7 +132,7 @@ export async function recomendar(sb: SupabaseClient, cfg: Record<string, string>
   const linhasPlano: any[] = [];
   for (const { m, p, evReal, evCons, prazo } of candidatas) {
     const n = plano.n[m.slug] ?? 0;
-    const nGen = Math.max(n, Math.min(Math.floor(orcamento / Number(m.preco)), 60));
+    const nGen = Math.max(n, Math.min(Math.max(1, Math.floor(orcamento / Number(m.preco))), 60));
     const semente = `${m.slug}|${p.proximo_concurso}|${orcamento}`;
     const escore = escoreDe(m.slug);
     const bilhetes = gerarBilhetes(m as Mod, nGen, semente, escore);
@@ -130,7 +152,8 @@ export async function recomendar(sb: SupabaseClient, cfg: Record<string, string>
       orcamento, preco: m.preco, n_apostas: bilhetes.length, custo: bilhetes.length * Number(m.preco),
       n_carteira: nc, custo_carteira: custoCart, objetivo, metricas,
       ev_por_real: evReal, ev_conservador: evCons, jogar, bilhetes, ativa: true,
-      motivo: jogar ? `na carteira (${OBJETIVOS[objetivo].toLowerCase()})` : "fora da carteira: acompanhamento",
+      motivo: jogar ? `indicada: retorno ≥ R$ ${minimo.toFixed(2)} por R$ 1 (${OBJETIVOS[objetivo].toLowerCase()})`
+        : evCons < minimo ? `não apostar: retorno R$ ${evCons.toFixed(2)} por R$ 1, abaixo do limiar` : "fora da carteira: orçamento da rodada",
       atualizado_em: new Date().toISOString(),
     }, { onConflict: "modalidade,concurso_alvo" }).select("*").single();
     if (error) throw error;
@@ -152,6 +175,7 @@ export async function recomendar(sb: SupabaseClient, cfg: Record<string, string>
       custo: custoTotal, retorno_esperado: retornoTotal, ev_por_real: custoTotal > 0 ? retornoTotal / custoTotal : null,
       p_algum: pAlgumCarteira(linhasPlano.map((l) => l.p_algum)), p_algum_aleatorio: pAlgumCarteira(linhasPlano.map((l) => l.p_algum_aleatorio)),
       p_jackpot: linhasPlano.reduce((a, l) => a + l.p_jackpot, 0), viavel: plano.viavel, nota: plano.nota, comparativo,
+      limiar: minimo, rodadas: plano.rodadas, melhor: plano.melhor, atrasadas: [...atras],
     },
     atualizado_em: new Date().toISOString(),
   }, { onConflict: "id" });
@@ -162,21 +186,39 @@ export async function recomendar(sb: SupabaseClient, cfg: Record<string, string>
     await sb.from("recomendacoes").update({ melhor: i === 0 }).eq("id", a.rec.id);
   }
 
-  // Aviso: uma vez por loteria da carteira cujo retorno conservador passe do mínimo
-  const avisos: string[] = [];
+  // Aviso de oportunidade: uma vez por loteria indicada (só existe indicação com retorno >= limiar).
+  // "Oportunidade" não é "aposta segura": a chance de acertar é a mesma de sempre; o que mudou é o valor em jogo.
+  const avisos: string[] = [], falhasAviso: string[] = [];
   for (const { rec, m, p, evCons, nc, custoCart } of abertas) {
     if (!(nc > 0) || evCons < minimo || rec.notificado_em) continue;
-    const ok = await avisar(cfg, `Aposta indicada: ${m.nome} ${p.proximo_concurso}`,
-      `Sorteio ${dataBR(p.data_proximo)}. ${nc} bilhetes (${brl(custoCart)}). ` +
-      `Retorno esperado conservador: R$ ${evCons.toFixed(2).replace(".", ",")} por R$ 1. Prêmio estimado: ${brl(Number(p.valor_estimado_proximo))}. ` +
-      `Indicação fecha às 8h do dia do sorteio. Abra o painel para ver os números.`,
+    const ok = await avisar(cfg, `Oportunidade: ${m.nome} ${p.proximo_concurso}`,
+      `Sorteio ${dataBR(p.data_proximo)}. Prêmio estimado ${brl(Number(p.valor_estimado_proximo))}. ` +
+      `Retorno esperado conservador: R$ ${evCons.toFixed(2).replace(".", ",")} por R$ 1 (seu limiar: R$ ${minimo.toFixed(2).replace(".", ",")}). ` +
+      `Indicação: ${nc} bilhetes, ${brl(custoCart)}. A chance de ganhar continua mínima (1 em ${Math.round(1 / Number(m.p_jackpot)).toLocaleString("pt-BR")} por bilhete); ` +
+      `o que mudou é que o prêmio acumulado faz cada R$ 1 valer mais em média. Fecha às 8h do dia do sorteio.`,
       ["dart", "moneybag"], 5);
     if (ok) { await sb.from("recomendacoes").update({ notificado_em: new Date().toISOString() }).eq("id", rec.id); avisos.push(m.slug); }
+    else falhasAviso.push(m.slug);
   }
+
+  // Resumo semanal (segunda, a partir das 9h): prova de vida do canal de avisos, mesmo quando não há o que apostar.
+  const { data: hojeD, hora } = agoraBRT(agora);
+  let resumoSemanal: string | null = null;
+  if (new Date(`${hojeD}T12:00:00Z`).getUTCDay() === 1 && hora >= 9 && cfg.pref_ntfy_topico) {
+    const top = [...abertas].sort((a, b) => b.evCons - a.evCons).slice(0, 3)
+      .map((a) => `${a.m.nome} R$ ${a.evCons.toFixed(2).replace(".", ",")}`).join(" · ");
+    const indicadas = linhasPlano.map((l) => l.nome).join(", ");
+    resumoSemanal = await avisarUmaVez(sb, "resumo_semanal", 24 * 6, () => avisar(cfg, "Loto Quant: resumo da semana",
+      (indicadas ? `Indicadas (retorno ≥ R$ ${minimo.toFixed(2).replace(".", ",")} por R$ 1): ${indicadas}. ` : `Nenhuma aposta acima do seu limiar de R$ ${minimo.toFixed(2).replace(".", ",")} por R$ 1: recomendação é não apostar. `) +
+      `Melhores retornos abertos: ${top || "nenhum"}. ` + (atras.size ? `ATENÇÃO: resultados atrasados em ${[...atras].join(", ")}.` : "Coleta de resultados em dia."),
+      ["calendar"], 3));
+  }
+
   return {
     avaliadas, objetivo, piso, viavel: plano.viavel,
     carteira: linhasPlano.map((l) => `${l.slug}:${l.n}`),
     abertas: abertas.map((a) => `${a.m.slug}/${a.p.proximo_concurso}:${a.evCons.toFixed(3)}${a.nc > 0 ? "*" : ""}`),
-    congeladas, avisos,
+    congeladas, avisos, falhas_aviso: falhasAviso, resumo_semanal: resumoSemanal, atrasadas: [...atras], nota: plano.nota,
+    _ok: falhasAviso.length === 0,
   };
 }

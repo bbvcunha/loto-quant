@@ -262,7 +262,8 @@ export function caminhar(
 //  2) Cobertura: entre M candidatos escolhe-se o que menos repete combinações de acertos já cobertas pelos
 //     bilhetes anteriores. Eventos de acerto menos correlacionados => maior P(algum prêmio), mesmo custo e mesmo
 //     retorno esperado. Os bilhetes saem em ordem: os n primeiros formam sempre uma boa carteira de n.
-export const GAMMA = 3;
+// Intensidade moderada: o filtro agora liga sempre que o modelo prevê o valor pago (t ≥ 3), então não exageramos.
+export const GAMMA = 1.5;
 export type Bilhete = { dezenas: number[]; trevos: number[] | null };
 
 function comb(n: number, k: number): number {

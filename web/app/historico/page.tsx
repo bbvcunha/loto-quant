@@ -10,7 +10,7 @@ export default async function Historico({ searchParams }: { searchParams: Promis
   const lot = sp.m ?? "todas";
   const [mods, recs] = await Promise.all([
     q<Modalidade>("modalidades?select=*&order=ordem"),
-    q(`recomendacoes?select=*&ativa=eq.true${filtro === "jogar" ? "&jogar=eq.true" : ""}${lot !== "todas" ? `&modalidade=eq.${lot}` : ""}&order=data_sorteio.desc,ev_conservador.desc&limit=200`, 0),
+    q(`recomendacoes?select=*&ativa=eq.true${filtro === "jogar" ? "&jogar=eq.true" : ""}${lot !== "todas" ? `&modalidade=eq.${lot}` : ""}&order=data_sorteio.desc,ev_conservador.desc&limit=60`, 0),
   ]);
   // Resultado oficial de cada concurso indicado
   const chaves = recs.map((r: any) => `and(modalidade.eq.${r.modalidade},concurso.eq.${r.concurso_alvo})`);

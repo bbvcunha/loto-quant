@@ -65,3 +65,16 @@ export const dataBR = (s: string | null | undefined) => {
   return `${d}/${m}/${y}`;
 };
 export const pad = (n: number, slug: string) => (slug === "supersete" ? String(n) : String(n).padStart(2, "0"));
+
+// Data de hoje e de ontem em Brasília (AAAA-MM-DD) e hora local
+export function hojeBRT(t = Date.now()) {
+  const f = (x: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(x));
+  const hora = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "America/Sao_Paulo", hour: "2-digit", hourCycle: "h23" }).format(new Date(t)));
+  return { hoje: f(t), ontem: f(t - 86400e3), hora };
+}
+
+// Loterias cujo resultado já deveria estar na base (mesma regra da edge function: saude.ts#atrasadas)
+export function atrasadas(prox: { modalidade: string; data_proximo: string | null }[]) {
+  const { ontem, hora } = hojeBRT();
+  return prox.filter((p) => p.data_proximo && (p.data_proximo < ontem || (p.data_proximo === ontem && hora >= 9)));
+}

@@ -5,6 +5,9 @@
 - Vercel: projeto `loto-quant` (team `team_lpjTn5LRrzDMvfqAindzriPB`), root `web/`, deploy automático a cada push em `main`.
 - A Caixa bloqueia IPs de nuvem (Azion 403). Toda chamada à Caixa passa pela ponte Apps Script (`relay/Relay.gs`)
   instalada na planilha Loto. URL e token ficam em `private.config` — nunca no repositório.
+- Desde 28/11/2026 a Caixa também bloqueia o Apps Script (403). Fonte reserva: Firecrawl com saída no Brasil
+  (`caixa.ts#buscarCaixa`), ativada por `firecrawl_key` em `private.config`, só para resultados devidos.
+- Migrações versionadas em `supabase/migrations/` (as anteriores a 11/12/2026 só existem no banco: falta um dump).
 
 ## Banco (schema `public`, leitura anônima; escrita só service_role)
 - `modalidades` — config + probabilidades exatas (acertos_esperados, var_acertos, p_premio, p_jackpot).
@@ -30,14 +33,25 @@
   `hipoteses`/`v_hipoteses`: hipóteses pré-registradas testadas só no futuro. RPC `salvar_preferencias(p_token,p_valores)`.
 - `ev_conservador`: λ de divisão × `fator_vendas` (prêmio alvo / prêmio do último sorteio, limitado a [1,10]).
 
+## Rodada, limiar e avisos (11/12/2026)
+- Orçamento vale por rodada = semana do sorteio (seg–dom); o custo das indicações já congeladas na semana é descontado
+  (`portfolio.ts#planejar`). Só recebe dinheiro loteria com `ev_conservador >= pref_alerta_minimo` (padrão 1,00).
+  Objetivo padrão `ev`. Abaixo do limiar a recomendação é "não apostar".
+- Avisos ntfy: oportunidade (indicação nova), prêmio, resumo semanal (segunda 9h, prova de vida), alarme de coleta parada
+  (`saude.ts`, no máximo 1 a cada 24 h; registrados em `execucoes` como `aviso:<tipo>`). Execução com falha parcial
+  grava `ok=false` (`_ok` no resumo).
+- Mega da Virada (`ev.ts#ehVirada`, 31/12): prêmio não acumula; volume pela razão prêmio/arrecadação de 2025 (0,357).
+- Placar em R$ com régua exata: ação `retorno` → `retorno_exato` (Σ P(faixa)×valor por concurso, sem bilhete de controle).
+- Anti-multidão liga com t_oos ≥ 3; só desliga se o teste de bolso der z ≤ −2. GAMMA = 1,5.
+
 ## Rotinas (pg_cron)
 - `loto-sync` :05 — últimos resultados + lacunas.  `loto-prever-<slug>` :17–:33 escalonado.
-- `loto-backfill` */2 min — completa backtest em lotes de 1200 (no-op quando em dia).  `loto-placar` :45.
+- `loto-retorno-exato-<slug>` diário 06:05+ UTC.  `loto-backfill` (hora em hora após a migração de 11/12) — completa backtest em lotes de 1200 (no-op quando em dia).  `loto-placar` :45.
 
 ## Regras do motor
 - Edge function tem ~2 s de CPU: nunca disparar as 9 modalidades em paralelo; backtest sempre em lotes.
 - Toda estratégia nova entra em `motor.ts` (`escolher` + `estrategiasDe`) e é julgada contra `aleatorio`.
 - Mudou a lógica de uma estratégia existente? Suba `VERSAO`, apague as linhas `origem='backtest'`
   da modalidade e deixe o `loto-backfill` recalcular. Previsões ao vivo antigas permanecem como registro histórico.
-- Teste local: `deno run tests/motor_test.ts`.
+- Testes: `deno test -A tests/correcoes_test.ts` e `deno run -A tests/novo_test.ts` (CI em `.github/workflows/testes.yml`).
 - Veredito exige z ≥ 3 (comparações múltiplas: 9 modalidades × 7 estratégias).

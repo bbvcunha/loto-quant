@@ -1,11 +1,13 @@
 // Função única "loto": coleta, importação, previsões e EV.
 // Chamada pelo pg_cron (cabeçalho x-loto-key) — ver migration de agendamento.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { relay, deApi, deLinhaPlanilha, type Concurso } from "./caixa.ts";
+import { relay, deApi, deLinhaPlanilha, buscarCaixa, type Concurso } from "./caixa.ts";
+import { atrasadas, avisarUmaVez, devidas, type Proximo } from "./saude.ts";
 import { caminhar, VERSAO, type Mod, type Draw } from "./motor.ts";
-import { calcularEV } from "./ev.ts";
+import { calcularEV, ehVirada } from "./ev.ts";
 import { recomendar, avisar } from "./recomendar.ts";
 import { calibrar } from "./calibracao.ts";
+import { retornoExato } from "./retorno.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -40,20 +42,25 @@ async function todos<T>(q: () => any, page = 1000): Promise<T[]> {
 }
 
 // ---------- SYNC: últimos resultados + preenchimento de lacunas ----------
+// Retorna `_ok=false` quando alguma fonte falhou, para a execução não aparecer como sucesso.
 async function sync() {
   const c = await cfg();
   const { data: mods } = await sb.from("modalidades").select("slug").order("ordem");
   const slugs = mods!.map((m: any) => m.slug);
-  const r = await relay(c.relay_url, c.relay_token, { action: "caixa", paths: slugs.join(",") });
+  const { data: prox } = await sb.from("v_proximos").select("modalidade,proximo_concurso,data_proximo");
+  const devidasAgora = new Set(devidas((prox ?? []) as Proximo[]).map((p) => p.modalidade));
+  // A ponte (gratuita) consulta as 9; a reserva paga (Firecrawl) só as que têm resultado devido.
+  const r = await buscarCaixa(c, slugs, slugs.filter((s: string) => devidasAgora.has(s)));
   const novos: Concurso[] = [];
   const resumo: Record<string, unknown> = {};
+  const falhas: string[] = [];
   const faltantes: string[] = [];
   for (const s of slugs) {
-    const res = r.results[s];
-    if (res?.status !== 200) { resumo[s] = { erro: res?.status ?? "sem resposta" }; continue; }
-    const cc = deApi(s, res.data, `caixa:api/${s}`);
+    const res = r[s];
+    if (res?.status !== 200) { resumo[s] = { erro: res?.status ?? "sem resposta", detalhe: res?.erro }; falhas.push(s); continue; }
+    const cc = deApi(s, res.data, `caixa:api/${s}${res.fonte === "firecrawl" ? "+firecrawl" : ""}`);
     novos.push(cc);
-    resumo[s] = cc.concurso;
+    resumo[s] = res.fonte === "ponte" ? cc.concurso : { concurso: cc.concurso, fonte: res.fonte };
     const { data: falt } = await sb.rpc("concursos_faltantes", { p_mod: s, p_ate: cc.concurso, p_limite: 25 });
     for (const n of (falt ?? []) as number[]) if (n !== cc.concurso) faltantes.push(`${s}/${n}`);
   }
@@ -61,16 +68,30 @@ async function sync() {
   let preenchidos = 0;
   for (let i = 0; i < Math.min(faltantes.length, 120); i += 40) {
     const lote = faltantes.slice(i, i + 40);
-    const rr = await relay(c.relay_url, c.relay_token, { action: "caixa", paths: lote.join(",") });
+    const rr = await buscarCaixa(c, lote, lote.slice(0, 6));
     const linhas: Concurso[] = [];
     for (const p of lote) {
-      const x = rr.results[p];
+      const x = rr[p];
       if (x?.status === 200) linhas.push(deApi(p.split("/")[0], x.data, `caixa:api/${p}`));
     }
     await upsertConcursos(linhas, true);
     preenchidos += linhas.length;
   }
-  return { ultimos: resumo, lacunas_preenchidas: preenchidos, lacunas_pendentes: Math.max(0, faltantes.length - preenchidos) };
+  // Alarme: resultado que já deveria estar na base e não está (consulta depois da gravação acima).
+  const { data: prox2 } = await sb.from("v_proximos").select("modalidade,proximo_concurso,data_proximo");
+  const atras = atrasadas((prox2 ?? []) as Proximo[]);
+  let alarme: string | null = null;
+  if (atras.length) {
+    const lista = atras.map((a) => `${a.modalidade} ${a.proximo_concurso} (${a.data_proximo})`).join(", ");
+    alarme = await avisarUmaVez(sb, "coleta_parada", 24, () => avisar(c, "Loto Quant parado: resultados atrasados",
+      `Não consegui buscar os resultados de: ${lista}. Fontes: ${falhas.length ? "falharam (" + falhas.join(", ") + ")" : "responderam sem o concurso novo"}. ` +
+      `As indicações ficam suspensas até a coleta voltar. Veja a página Sistema.`, ["warning"], 4));
+  }
+  return {
+    _ok: falhas.length === 0 && atras.length === 0,
+    ultimos: resumo, falhas, atrasadas: atras.map((a) => a.modalidade), alarme,
+    lacunas_preenchidas: preenchidos, lacunas_pendentes: Math.max(0, faltantes.length - preenchidos),
+  };
 }
 
 // ---------- IMPORTAR: histórico da planilha (aba inteira) ----------
@@ -134,17 +155,22 @@ async function prever(slug: string, refazerBacktest = false) {
   }
 
   // EV do próximo concurso
-  const { data: ult2 } = await sb.from("concursos").select("rateio,valor_estimado_proximo")
-    .eq("modalidade", slug).order("concurso", { ascending: false }).limit(2);
-  const ultimo = ult2?.[0];
+  const { data: recentes } = await sb.from("concursos").select("rateio,valor_estimado_proximo,valor_arrecadado")
+    .eq("modalidade", slug).order("concurso", { ascending: false }).limit(50);
+  const ultimo = recentes?.[0];
   // Prêmio em jogo no último sorteio = estimativa publicada no concurso anterior a ele
-  const premioUltimoSorteio = Number(ult2?.[1]?.valor_estimado_proximo ?? 0);
+  const premioUltimoSorteio = Number(recentes?.[1]?.valor_estimado_proximo ?? 0);
   const premioAlvo = Number(ultimo?.valor_estimado_proximo ?? 0);
   // Elasticidade das vendas ao prêmio, estimada em calibracao.ts (só vale se significativa; senão, proporcional = 1)
   const { data: cal } = await sb.from("popularidade_modelo").select("elasticidade,elasticidade_ok").eq("modalidade", slug).maybeSingle();
   const elast = cal?.elasticidade_ok ? Number(cal.elasticidade) : 1;
   const fatorVendas = premioUltimoSorteio > 0 && premioAlvo > 0 ? Math.min(10, Math.max(1, Math.pow(premioAlvo / premioUltimoSorteio, elast))) : 1;
-  const ev = calcularEV(mod as any, ultimo?.valor_estimado_proximo ?? null, ultimo?.rateio ?? null, fatorVendas);
+  // Mega da Virada (31/12): o prêmio principal não acumula; o volume de apostas é de outra escala.
+  const virada = ehVirada(slug, prox.data_proximo);
+  const ev = calcularEV(mod as any, ultimo?.valor_estimado_proximo ?? null, ultimo?.rateio ?? null, {
+    fatorVendas, arrecadado: virada ? null : Number(ultimo?.valor_arrecadado ?? 0) || null,
+    historico: (recentes ?? []).map((r: any) => r.rateio), virada,
+  });
   await sb.from("ev_snapshots").upsert({
     modalidade: slug, concurso_alvo: alvo, data_sorteio: prox.data_proximo,
     premio_estimado: ultimo?.valor_estimado_proximo ?? null, ...ev, calculado_em: new Date().toISOString(),
@@ -169,11 +195,17 @@ Deno.serve(async (req) => {
     else if (acao === "prever") resumo = await prever(mod, !!body.refazer);
     else if (acao === "recomendar") resumo = await recomendar(sb, c);
     else if (acao === "calibrar") resumo = await calibrar(sb, mod);
-    else if (acao === "aviso_teste") resumo = { enviado: await avisar(c, "Loto Quant: teste de aviso", "Se você recebeu isto, os avisos de aposta indicada estão funcionando.", ["white_check_mark"], 3) };
+    else if (acao === "aviso_teste") {
+      const enviado = await avisar(c, "Loto Quant: teste de aviso", "Se você recebeu isto, os avisos estão funcionando: oportunidades, resumo semanal e alarmes do sistema.", ["white_check_mark"], 3);
+      resumo = { enviado, topico_configurado: !!c.pref_ntfy_topico, _ok: enviado };
+    }
+    else if (acao === "retorno") resumo = await retornoExato(sb, mod);
     else if (acao === "ping") resumo = await relay(c.relay_url, c.relay_token, { action: "ping" });
     else throw new Error("ação desconhecida");
-    await sb.from("execucoes").insert({ acao: `${acao}${mod ? ":" + mod : ""}`, ok: true, resumo, duracao_ms: Date.now() - t0 });
-    return Response.json({ ok: true, resumo });
+    // Uma rotina pode terminar sem exceção e ainda assim ter falhado em parte (`_ok: false`).
+    const ok = (resumo as any)?._ok !== false;
+    await sb.from("execucoes").insert({ acao: `${acao}${mod ? ":" + mod : ""}`, ok, resumo, duracao_ms: Date.now() - t0 });
+    return Response.json({ ok, resumo }, { status: ok ? 200 : 207 });
   } catch (e) {
     const msg = e instanceof Error ? e.message : JSON.stringify(e);
     await sb.from("execucoes").insert({ acao, ok: false, resumo: { erro: msg }, duracao_ms: Date.now() - t0 });

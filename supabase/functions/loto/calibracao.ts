@@ -233,12 +233,15 @@ export function ajustarPopularidade(mod: Mod & { preco: number }, draws: DrawR[]
     ganho = rA > 0 ? rI / rA - 1 : null;
     zG = sd > 0 ? md / (sd / Math.sqrt(dif.length)) : null;
   }
-  // Exige evidência real de ganho no teste de bolso (z >= 1,64 ~ 5% unilateral); ganho positivo mas ruidoso não basta.
-  const usar = tOOS >= 3 && ganho != null && ganho > 0 && (zG ?? 0) >= 1.64;
+  // Escolher números impopulares não muda a chance de acerto (custo zero) e o ganho principal — dividir menos o prêmio
+  // máximo — é raro demais para aparecer num teste de faixas baixas. Por isso basta o modelo prever o valor pago fora da
+  // amostra (t >= 3). O teste de bolso vira só um alarme: desliga se os bilhetes impopulares renderem significativamente MENOS.
+  const piorou = zG != null && zG <= -2;
+  const usar = tOOS >= 3 && !piorou;
   return {
     usar, faixa: faixa.label, h: faixa.h, n_obs: n, lambda, r_oos: rOOS, t_oos: tOOS,
     escore, erro, ganho_oos: ganho, z_ganho: zG, retorno_aleatorio: rA, retorno_impopular: rI, n_teste: teste.length,
-    motivo: usar ? "validado fora da amostra" : tOOS < 3 ? "não prevê o valor pago fora da amostra (t < 3)" : ganho != null && ganho > 0 ? "ganho no teste de bolso sem significância (z < 1,64)" : "bilhetes impopulares não renderam mais no teste",
+    motivo: usar ? "prevê o valor pago fora da amostra (t ≥ 3)" : tOOS < 3 ? "não prevê o valor pago fora da amostra (t < 3)" : "bilhetes impopulares renderam significativamente menos no teste (z ≤ −2)",
   };
 }
 

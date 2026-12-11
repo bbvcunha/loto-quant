@@ -38,7 +38,7 @@ ok(pEsp > pRand + 0.03, `P(algum prêmio) espalhado ${(pEsp * 100).toFixed(1)}% 
 // ---- aversão à multidão: escore alto nas dezenas <= 31 => bilhetes com menos dezenas baixas
 const esc = Array.from({ length: 60 }, (_, i) => (i + 1 <= 31 ? 0.4 : -0.4));
 const baixas = (bs: { dezenas: number[] }[]) => bs.reduce((a, b) => a + b.dezenas.filter((d) => d <= 31).length, 0) / bs.length;
-ok(baixas(gerarBilhetes(mega, 40, "m", esc)) < baixas(gerarBilhetes(mega, 40, "m", null)) - 1.0,
+ok(baixas(gerarBilhetes(mega, 40, "m", esc)) < baixas(gerarBilhetes(mega, 40, "m", null)) - 0.4, // GAMMA 1,5 (era 3): efeito moderado de propósito
   `popularidade: dezenas ≤31 por bilhete ${baixas(gerarBilhetes(mega, 40, "m", esc)).toFixed(2)} < ${baixas(gerarBilhetes(mega, 40, "m", null)).toFixed(2)}`);
 
 // ---- ridge recupera coeficientes sintéticos

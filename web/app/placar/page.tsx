@@ -32,12 +32,12 @@ function qValores(ps: number[]) {
   return q;
 }
 
-function TabelaRetorno({ rows, qmap }: { rows: any[]; qmap: Map<string, number> }) {
+function TabelaRetorno({ rows, qmap, exata }: { rows: any[]; qmap: Map<string, number>; exata: boolean }) {
   if (!rows.length) return <div className="note">Sem dados ainda.</div>;
   return (
     <div className="card scroll">
       <table>
-        <thead><tr><th>Estratégia</th><th className="n">Jogos</th><th className="n">Retorno por R$ 1 (faixas abaixo do prêmio máximo)</th><th className="n">Diferença vs. aleatório</th><th className="n">z</th><th className="n">q (FDR)</th><th>Veredito</th></tr></thead>
+        <thead><tr><th>Estratégia</th><th className="n">Jogos</th><th className="n">Retorno por R$ 1 (faixas abaixo do prêmio máximo)</th>{exata && <th className="n">Acaso (exato)</th>}<th className="n">{exata ? "Diferença vs. acaso exato" : "Diferença vs. aleatório"}</th><th className="n">z</th><th className="n">q (FDR)</th><th>Veredito</th></tr></thead>
         <tbody>{rows.map((r) => {
           const qv = qmap.get(`${r.modalidade}|${r.estrategia}`);
           return (
@@ -45,10 +45,11 @@ function TabelaRetorno({ rows, qmap }: { rows: any[]; qmap: Map<string, number> 
               <td>{NOMES_ESTRATEGIA[r.estrategia] ?? r.estrategia}</td>
               <td className="n">{num(r.n, 0)}</td>
               <td className="n">R$ {num(r.retorno_por_real, 3)}</td>
-              <td className="n" style={{ color: r.estrategia === "aleatorio" ? undefined : r.dif_medio > 0 ? "var(--accent)" : "var(--bad)" }}>{r.estrategia === "aleatorio" ? "—" : `${r.dif_medio > 0 ? "+" : ""}${num(r.dif_medio, 4)}`}</td>
+              {exata && <td className="n">R$ {num(r.esperado, 3)}</td>}
+              <td className="n" style={{ color: r.estrategia === "aleatorio" && !exata ? undefined : r.dif_medio > 0 ? "var(--accent)" : "var(--bad)" }}>{r.estrategia === "aleatorio" && !exata ? "—" : `${r.dif_medio > 0 ? "+" : ""}${num(r.dif_medio, 4)}`}</td>
               <td className="n">{r.z_vs_aleatorio == null ? "—" : num(r.z_vs_aleatorio, 2)}</td>
               <td className="n">{qv == null ? "—" : num(qv, 3)}</td>
-              <td>{r.estrategia === "aleatorio" ? <span className="pill">régua</span> : qv != null && qv < 0.05 && r.dif_medio > 0 ? <span className="pill good">ganho real</span> : <span className="pill">sem evidência</span>}</td>
+              <td>{r.estrategia === "aleatorio" ? <span className="pill" title="Teste de sanidade: com a régua exata, o aleatório deve ficar perto de zero.">{exata ? (Math.abs(Number(r.z_vs_aleatorio)) < 3 ? "controle ok" : "controle fora: verificar") : "régua"}</span> : qv != null && qv < 0.05 && r.dif_medio > 0 ? <span className="pill good">ganho real</span> : <span className="pill">sem evidência</span>}</td>
             </tr>
           );
         })}</tbody>
@@ -118,13 +119,19 @@ export default async function Placar({ searchParams }: { searchParams: Promise<R
   const mods = await q<Modalidade>("modalidades?select=*&order=ordem");
   const m = sp.m ?? "megasena";
   const mod = mods.find((x) => x.slug === m);
-  const [placar, serie, retTodos, hipoteses, modelos] = await Promise.all([
+  const [placar, serie, retAntigo, retExato, hipoteses, modelos] = await Promise.all([
     q(`v_placar?select=*&modalidade=eq.${m}&order=z_score.desc`, 300),
     rpc("evolucao", { p_mod: m, p_origem: "backtest", p_pontos: 160 }),
     q("mv_retorno?select=*&origem=eq.backtest", 300),
+    q("retorno_exato?select=*&origem=eq.backtest", 300),
     q("v_hipoteses?select=*", 300),
     q("popularidade_modelo?select=modalidade,faixa,r_oos,t_oos,ganho_oos,z_ganho,usar,elasticidade,elasticidade_ok,detalhes,atualizado_em", 300),
   ]);
+  // Régua exata (retorno_exato) quando disponível; senão o placar antigo contra um bilhete aleatório.
+  const exata = retExato.length > 0;
+  const retTodos: any[] = exata
+    ? retExato.map((r: any) => ({ ...r, z_vs_aleatorio: r.z, esperado: r.esperado_por_real }))
+    : retAntigo;
   // FDR de Benjamini–Hochberg sobre TODAS as comparações do backtest (9 modalidades × estratégias, exceto o aleatório)
   const comps = retTodos.filter((r: any) => r.estrategia !== "aleatorio" && r.z_vs_aleatorio != null);
   const qs = qValores(comps.map((r: any) => pBilateral(Number(r.z_vs_aleatorio))));
@@ -168,7 +175,10 @@ export default async function Placar({ searchParams }: { searchParams: Promise<R
 
       <h2>Retorno em R$ por método (backtest)</h2>
       <p className="muted" style={{ fontSize: 13, marginTop: -4 }}>Acertar mais números não é o mesmo que ganhar mais dinheiro. Aqui cada método é medido pelo que teria pago por R$ 1 apostado nas faixas abaixo do prêmio máximo (o prêmio máximo é raro demais para medir). A comparação com o aleatório é pareada, concurso a concurso. O q é a probabilidade ajustada por comparações múltiplas ({comps.length} testes); só q &lt; 0,05 com diferença positiva conta como ganho real.</p>
-      <TabelaRetorno rows={retMod} qmap={qmap} />
+      {exata
+        ? <p className="muted" style={{ fontSize: 12.5, marginTop: -4 }}>Régua exata: em cada concurso, o retorno de um bilhete ao acaso é calculado pelo rateio (Σ probabilidade × valor pago), sem sorteio de controle. O aleatório aparece só como teste de sanidade.</p>
+        : <p className="muted" style={{ fontSize: 12.5, marginTop: -4 }}>Atenção: comparação contra um único bilhete aleatório por concurso (ruidosa). A régua exata aparece aqui depois da próxima atualização diária.</p>}
+      <TabelaRetorno rows={retMod} qmap={qmap} exata={exata} />
 
       <h2>Hipóteses pré-registradas (teste adiante, sem olhar o passado)</h2>
       <p className="muted" style={{ fontSize: 13, marginTop: -4 }}>Fixadas antes dos próximos sorteios: se as dezenas mais frequentes até hoje continuam acertando acima do acaso. Só vale o que acontece depois da data de registro.</p>
@@ -177,14 +187,14 @@ export default async function Placar({ searchParams }: { searchParams: Promise<R
           <table>
             <thead><tr><th>Loteria</th><th>Hipótese</th><th className="n">Sorteios</th><th className="n">Média de acertos</th><th className="n">Esperado pelo acaso</th><th className="n">z</th></tr></thead>
             <tbody>{hipoteses.map((h: any, i: number) => (
-              <tr key={i}><td>{nomeMod(h.modalidade)}</td><td>{h.descricao ?? h.hipotese ?? "dezenas mais frequentes"}</td><td className="n">{num(h.n, 0)}</td><td className="n">{num(h.media, 3)}</td><td className="n">{num(h.esperado, 3)}</td><td className="n">{h.z == null ? "—" : num(h.z, 2)}</td></tr>
+              <tr key={i}><td>{nomeMod(h.modalidade)}</td><td>{h.descricao ?? h.hipotese ?? "dezenas mais frequentes"}</td><td className="n">{num(h.n, 0)}</td><td className="n">{num(h.media, 3)}</td><td className="n">{num(h.esperado, 3)}</td><td className="n">{Number(h.n) < 30 ? <span className="pill" title="Com menos de 30 sorteios a aproximação normal do z não vale; resultados extremos são comuns.">poucos dados</span> : h.z == null ? "—" : num(h.z, 2)}</td></tr>
             ))}</tbody>
           </table>
         )}
       </div>
 
       <h2>Modelo de popularidade (o que a multidão joga)</h2>
-      <p className="muted" style={{ fontSize: 13, marginTop: -4 }}>Estimado do valor pago por ganhador: quando saem números muito jogados há mais ganhadores e o prêmio por cabeça cai. Só entra nos bilhetes se prever o valor pago fora da amostra <b>e</b> bilhetes impopulares renderem mais de forma significativa (z ≥ 1,64) num teste separado. Isso não aumenta a chance de acertar; só reduz a divisão do prêmio.</p>
+      <p className="muted" style={{ fontSize: 13, marginTop: -4 }}>Estimado do valor pago por ganhador: quando saem números muito jogados há mais ganhadores e o prêmio por cabeça cai. Entra nos bilhetes sempre que prevê o valor pago fora da amostra (t ≥ 3), porque evitar números populares não custa nada em chance de acerto; só é desligado se os bilhetes impopulares renderem significativamente menos no teste (z ≤ −2). Isso não aumenta a chance de acertar; só reduz a divisão do prêmio.</p>
       <div className="card scroll">
         <table>
           <thead><tr><th>Loteria</th><th>Faixa usada</th><th className="n">Correlação fora da amostra</th><th className="n">Ganho no teste</th><th className="n">z</th><th className="n">Elasticidade das vendas</th><th>Usado nos bilhetes?</th></tr></thead>
