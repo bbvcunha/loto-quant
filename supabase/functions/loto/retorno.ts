@@ -12,15 +12,24 @@ type ModR = { slug: string; tipo: string; universo: number; k_sorteio: number; k
 
 // Retorno esperado por R$ 1 de um bilhete ao acaso, nas mesmas faixas que `conferir` paga (sem o prêmio principal).
 export function esperadoAcaso(m: ModR, rateio: Faixa[] | null): number | null {
+  return momentosAcaso(m, rateio)?.media ?? null;
+}
+
+// Média e variância (por R$ 1) do retorno de um bilhete ao acaso. A variância vem da distribuição exata das faixas,
+// não da amostra: nas loterias de prêmio raro (Mega: 1 quadra a cada ~2.300 bilhetes) uma estratégia pode passar
+// milhares de concursos sem prêmio, e o desvio-padrão amostral, quase nulo, inventaria um z absurdo.
+export function momentosAcaso(m: ModR, rateio: Faixa[] | null): { media: number; variancia: number } | null {
   if (!rateio?.length) return null;
-  let e = 0, pulou = false;
+  let e = 0, e2 = 0, pulou = false;
   for (const f of rateio) {
     const p = probFaixa(m as any, f.label);
     if (p == null) continue; // time do coração / mês da sorte: estratégias não escolhem
     if (p <= m.p_jackpot * 1.0001 && !pulou) { pulou = true; continue; }
-    e += p * (f.value > 0 ? f.value : 0);
+    const v = (f.value > 0 ? f.value : 0) / m.preco;
+    e += p * v;
+    e2 += p * v * v;
   }
-  return e / m.preco;
+  return { media: e, variancia: Math.max(0, e2 - e * e) };
 }
 
 export type LinhaRetorno = { estrategia: string; origem: string; n: number; retorno_por_real: number; esperado_por_real: number; dif_medio: number; ep: number | null; z: number | null };
@@ -32,25 +41,26 @@ export function agregarRetorno(
   origem: string,
 ): LinhaRetorno[] {
   const porConc = new Map(draws.map((d) => [d.concurso, d]));
-  const esp = new Map<number, number | null>();
-  const acc = new Map<string, { n: number; s: number; s2: number; r: number; e: number }>();
+  const esp = new Map<number, { media: number; variancia: number } | null>();
+  const acc = new Map<string, { n: number; s: number; v: number; r: number; e: number }>();
   for (const p of preds) {
     const d = porConc.get(p.concurso_alvo);
     if (!d?.rateio) continue;
-    if (!esp.has(d.concurso)) esp.set(d.concurso, esperadoAcaso(m, d.rateio));
-    const e = esp.get(d.concurso);
-    if (e == null) continue;
+    if (!esp.has(d.concurso)) esp.set(d.concurso, momentosAcaso(m, d.rateio));
+    const mo = esp.get(d.concurso);
+    if (mo == null) continue;
+    const e = mo.media;
     const c = conferir(m.slug, { dezenas: p.dezenas, trevos: p.trevos }, d as any, m.min_premio, m.k_sorteio);
     const r = (c.jackpot ? 0 : c.premio) / m.preco;
     const x = r - e;
-    const a = acc.get(p.estrategia) ?? { n: 0, s: 0, s2: 0, r: 0, e: 0 };
-    a.n++; a.s += x; a.s2 += x * x; a.r += r; a.e += e;
+    const a = acc.get(p.estrategia) ?? { n: 0, s: 0, v: 0, r: 0, e: 0 };
+    a.n++; a.s += x; a.v += mo.variancia; a.r += r; a.e += e;
     acc.set(p.estrategia, a);
   }
   return [...acc.entries()].map(([estrategia, a]) => {
     const md = a.s / a.n;
-    const sd = a.n > 1 ? Math.sqrt(Math.max(0, (a.s2 - a.n * md * md) / (a.n - 1))) : 0;
-    const ep = sd > 0 ? sd / Math.sqrt(a.n) : null;
+    // Erro-padrão sob a hipótese nula (bilhete ao acaso), com a variância exata de cada concurso.
+    const ep = a.v > 0 ? Math.sqrt(a.v) / a.n : null;
     return { estrategia, origem, n: a.n, retorno_por_real: a.r / a.n, esperado_por_real: a.e / a.n, dif_medio: md, ep, z: ep ? md / ep : null };
   });
 }

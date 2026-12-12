@@ -81,6 +81,15 @@ Deno.test("régua exata: bilhetes ao acaso ficam em torno de zero", () => {
   assert(Math.abs(l.z!) < 4, `z=${l.z}`);
 });
 
+Deno.test("régua exata: estratégia sem nenhum prêmio em 3000 concursos não vira z absurdo", () => {
+  // Mega: ~1,3 quadra esperada em 3000 bilhetes. Zero prêmios é comum e não pode parecer um desastre estatístico.
+  const draws = Array.from({ length: 3000 }, (_, i) => ({ concurso: i + 1, dezenas: [1, 2, 3, 4, 5, 6], dezenas_2: null, trevos: null, rateio: rateioMega }));
+  const preds = draws.map((d) => ({ concurso_alvo: d.concurso, estrategia: "x", dezenas: [55, 56, 57, 58, 59, 60], trevos: null }));
+  const [l] = agregarRetorno(mega as any, draws, preds, "backtest");
+  assertEquals(l.retorno_por_real, 0);
+  assert(l.z! > -4 && l.z! < 0, `z=${l.z}`);
+});
+
 const jsonCaixa = {
   acumulado: true, dataApuracao: "10/12/2026", dataProximoConcurso: "13/12/2026", dezenasSorteadasOrdemSorteio: ["12", "08", "60", "33", "37", "39"],
   indicadorConcursoEspecial: 1, listaDezenas: ["08", "12", "33", "37", "39", "60"], listaDezenasSegundoSorteio: null,
@@ -105,6 +114,7 @@ Deno.test("cascata: ponte com 403 cai para o Firecrawl só nos caminhos permitid
     const u = String(url);
     chamadas.push(u);
     if (u.startsWith("https://ponte")) return Promise.resolve(new Response(JSON.stringify({ results: { megasena: { status: 403 }, quina: { status: 403 } } })));
+    if (u.includes("guidi")) return Promise.resolve(new Response("bloqueado", { status: 403 }));
     const alvo = JSON.parse(init.body).url as string;
     return Promise.resolve(new Response(JSON.stringify({ success: true, data: { rawHtml: JSON.stringify({ ...jsonCaixa, alvo }), metadata: { statusCode: 200 } } })));
   }) as typeof fetch;
@@ -121,6 +131,30 @@ Deno.test("cascata: ponte com 403 cai para o Firecrawl só nos caminhos permitid
   }
 });
 
+Deno.test("cascata: espelho guidi (grátis) vem antes do Firecrawl e é conferido", async () => {
+  const orig = globalThis.fetch;
+  const chamadas: string[] = [];
+  globalThis.fetch = ((url: any) => {
+    const u = String(url);
+    chamadas.push(u);
+    if (u.startsWith("https://ponte")) return Promise.resolve(new Response(JSON.stringify({ results: {} })));
+    if (u.endsWith("/megasena/ultimo")) return Promise.resolve(new Response(JSON.stringify(jsonCaixa)));
+    if (u.endsWith("/megasena/3000")) return Promise.resolve(new Response(JSON.stringify(jsonCaixa))); // veio 3097: rejeitar
+    return Promise.resolve(new Response(JSON.stringify({ success: true, data: { rawHtml: JSON.stringify({ ...jsonCaixa, numero: 3000 }), metadata: { statusCode: 200 } } })));
+  }) as typeof fetch;
+  try {
+    const r = await buscarCaixa({ relay_url: "https://ponte.exemplo/exec", relay_token: "x", firecrawl_key: "k" }, ["megasena", "megasena/3000"]);
+    assertEquals(r.megasena.fonte, "guidi");
+    assertEquals(r.megasena.data.numero, 3097);
+    assertEquals(r["megasena/3000"].fonte, "firecrawl"); // guidi devolveu outro concurso
+    assertEquals(chamadas.filter((c) => c.includes("firecrawl")).length, 1);
+    const off = await buscarCaixa({ relay_url: "https://ponte.exemplo/exec", relay_token: "x", guidi_desligado: "1" }, ["megasena"]);
+    assertEquals(off.megasena.status, 0);
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
+
 Deno.test("saúde: devidas e atrasadas pelo relógio de Brasília", () => {
   const prox = [
     { modalidade: "megasena", proximo_concurso: 3092, data_proximo: "2026-11-29" },
@@ -132,4 +166,29 @@ Deno.test("saúde: devidas e atrasadas pelo relógio de Brasília", () => {
   assertEquals(atrasadas(prox, t).map((p) => p.modalidade), ["megasena"]);
   const manha = new Date("2026-12-12T10:00:00-03:00").getTime();
   assertEquals(atrasadas(prox, manha).map((p) => p.modalidade), ["megasena", "quina"]);
+});
+
+Deno.test("avisos: Telegram entrega mesmo quando o ntfy grátis devolve 429", async () => {
+  const { avisar, temCanal } = await import("../supabase/functions/loto/recomendar.ts");
+  const orig = globalThis.fetch;
+  const chamadas: { url: string; body: any }[] = [];
+  globalThis.fetch = ((url: any, init?: any) => {
+    const u = String(url);
+    chamadas.push({ url: u, body: JSON.parse(init.body) });
+    if (u.startsWith("https://api.telegram.org/")) return Promise.resolve(new Response(JSON.stringify({ ok: true })));
+    return Promise.resolve(new Response("daily message quota reached", { status: 429 }));
+  }) as typeof fetch;
+  try {
+    const cfg = { telegram_token: "123:abc", telegram_chat_id: "42", pref_ntfy_topico: "t", site_url: "https://s" };
+    assert(temCanal(cfg));
+    assert(await avisar(cfg, "Título", "Corpo", ["x"]));
+    const tg = chamadas.find((c) => c.url.includes("telegram"))!;
+    assertEquals(tg.url, "https://api.telegram.org/bot123:abc/sendMessage");
+    assertEquals(tg.body.chat_id, "42");
+    assert(tg.body.text.startsWith("Título\n\nCorpo"));
+    assertEquals(await avisar({ pref_ntfy_topico: "t" }, "a", "b", []), false); // só ntfy com 429
+    assert(!temCanal({ telegram_token: "123:abc" })); // sem chat_id não conta
+  } finally {
+    globalThis.fetch = orig;
+  }
 });

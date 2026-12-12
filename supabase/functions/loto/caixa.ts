@@ -34,8 +34,9 @@ export async function relay(base: string, token: string, params: Record<string, 
 }
 
 // ---------- Busca na Caixa com fontes em cascata ----------
-// A Caixa bloqueia IPs de nuvem. Ordem: (1) ponte Apps Script; (2) Firecrawl com saída no Brasil, só para os caminhos
-// que a ponte não trouxe e só se houver `firecrawl_key` em private.config. Cada resultado diz de qual fonte veio.
+// A Caixa bloqueia IPs de nuvem. Ordem: (1) ponte Apps Script; (2) api.guidi.dev.br, espelho gratuito que repassa o JSON
+// da própria Caixa (aceita só IPs do Brasil; desligue com `guidi_desligado` em private.config); (3) Firecrawl com saída no
+// Brasil, pago, só para os caminhos em `reserva` e só se houver `firecrawl_key`. Cada resultado diz de qual fonte veio.
 export type Resposta = { status: number; data?: any; fonte?: string; erro?: string };
 
 // `reserva`: caminhos que podem usar a fonte paga quando a ponte falhar (padrão: todos).
@@ -48,6 +49,15 @@ export async function buscarCaixa(cfg: Record<string, string>, paths: string[], 
   } catch (e) {
     for (const p of paths) out[p] = { status: 0, fonte: "ponte", erro: String(e instanceof Error ? e.message : e) };
   }
+  if (!cfg.guidi_desligado) {
+    // Espelho de terceiros: educado com o limite dele (no máximo 10 consultas por chamada).
+    const lim = Math.max(0, Number(cfg.guidi_max_por_execucao ?? 10));
+    for (const p of paths.filter((p) => out[p].status !== 200).slice(0, lim)) {
+      const r = await viaGuidi(p);
+      if (r.status === 200) out[p] = r;
+      else out[p] = { ...out[p], erro: `${out[p].erro ?? "ponte " + out[p].status}; guidi ${r.status}${r.erro ? " " + r.erro : ""}` };
+    }
+  }
   const podeReserva = new Set(reserva ?? paths);
   const faltam = paths.filter((p) => out[p].status !== 200 && podeReserva.has(p));
   if (faltam.length && cfg.firecrawl_key) {
@@ -59,6 +69,24 @@ export async function buscarCaixa(cfg: Record<string, string>, paths: string[], 
     }
   }
   return out;
+}
+
+// Caminho "megasena" = último concurso; "megasena/3000" = concurso específico (mesmo formato da API da Caixa).
+async function viaGuidi(path: string): Promise<Resposta> {
+  const [slug, n] = path.split("/");
+  try {
+    const r = await fetch(`https://api.guidi.dev.br/loteria/${slug}/${n ?? "ultimo"}`, {
+      headers: { accept: "application/json" }, signal: AbortSignal.timeout(15000),
+    });
+    if (!r.ok) return { status: r.status, fonte: "guidi" };
+    const d = await r.json().catch(() => null);
+    // Fonte de terceiros: só aceita se tiver a cara de um resultado da Caixa e for o concurso pedido.
+    if (!d?.numero || !Array.isArray(d.listaDezenas) || !d.dataApuracao) return { status: 502, fonte: "guidi", erro: "resposta sem resultado" };
+    if (n && Number(d.numero) !== Number(n)) return { status: 502, fonte: "guidi", erro: `pediu ${n}, veio ${d.numero}` };
+    return { status: 200, data: d, fonte: "guidi" };
+  } catch (e) {
+    return { status: 0, fonte: "guidi", erro: String(e instanceof Error ? e.message : e).slice(0, 120) };
+  }
 }
 
 async function viaFirecrawl(key: string, path: string): Promise<Resposta> {

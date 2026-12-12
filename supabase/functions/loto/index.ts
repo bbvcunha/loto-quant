@@ -58,7 +58,7 @@ async function sync() {
   for (const s of slugs) {
     const res = r[s];
     if (res?.status !== 200) { resumo[s] = { erro: res?.status ?? "sem resposta", detalhe: res?.erro }; falhas.push(s); continue; }
-    const cc = deApi(s, res.data, `caixa:api/${s}${res.fonte === "firecrawl" ? "+firecrawl" : ""}`);
+    const cc = deApi(s, res.data, `caixa:api/${s}${res.fonte && res.fonte !== "ponte" ? "+" + res.fonte : ""}`);
     novos.push(cc);
     resumo[s] = res.fonte === "ponte" ? cc.concurso : { concurso: cc.concurso, fonte: res.fonte };
     const { data: falt } = await sb.rpc("concursos_faltantes", { p_mod: s, p_ate: cc.concurso, p_limite: 25 });
@@ -72,7 +72,7 @@ async function sync() {
     const linhas: Concurso[] = [];
     for (const p of lote) {
       const x = rr[p];
-      if (x?.status === 200) linhas.push(deApi(p.split("/")[0], x.data, `caixa:api/${p}`));
+      if (x?.status === 200) linhas.push(deApi(p.split("/")[0], x.data, `caixa:api/${p}${x.fonte && x.fonte !== "ponte" ? "+" + x.fonte : ""}`));
     }
     await upsertConcursos(linhas, true);
     preenchidos += linhas.length;
@@ -197,7 +197,7 @@ Deno.serve(async (req) => {
     else if (acao === "calibrar") resumo = await calibrar(sb, mod);
     else if (acao === "aviso_teste") {
       const enviado = await avisar(c, "Loto Quant: teste de aviso", "Se você recebeu isto, os avisos estão funcionando: oportunidades, resumo semanal e alarmes do sistema.", ["white_check_mark"], 3);
-      resumo = { enviado, topico_configurado: !!c.pref_ntfy_topico, _ok: enviado };
+      resumo = { enviado, telegram: !!(c.telegram_token && c.telegram_chat_id), ntfy: !!c.pref_ntfy_topico, _ok: enviado };
     }
     else if (acao === "retorno") resumo = await retornoExato(sb, mod);
     else if (acao === "ping") resumo = await relay(c.relay_url, c.relay_token, { action: "ping" });
