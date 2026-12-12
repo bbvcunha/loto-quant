@@ -149,10 +149,9 @@ export async function Carteira({ mods }: { mods: Modalidade[] }) {
       <details style={{ marginTop: 12 }}>
         <summary className="muted" style={{ cursor: "pointer", fontSize: 13 }}>Como receber o aviso no celular</summary>
         <ol style={{ fontSize: 13.5, lineHeight: 1.7, margin: "8px 0" }}>
-          <li>Instale o app gratuito <b>ntfy</b> (App Store ou Google Play). Não precisa criar conta.</li>
-          <li>Toque em <b>+</b> e assine o tópico: <code className="mono" style={{ background: "var(--panel2)", padding: "2px 6px", borderRadius: 4 }}>{prefs?.ntfy_topico ?? "—"}</code></li>
+          <li>Os avisos chegam pelo <b>Telegram</b>, no bot que você criou e configurou no sistema (o ntfy grátis é bloqueado pelo limite por IP do servidor).</li>
           <li>Pronto. Você recebe: um aviso quando alguma loteria alcançar o seu limiar de retorno; outro se um bilhete indicado for premiado; um resumo toda segunda às 9h (mesmo sem aposta, para você saber que o canal funciona); e um alarme se a coleta de resultados parar.</li>
-          <li>Toque em <b>Enviar aviso de teste</b> abaixo. Se nada chegar em 1 minuto, confira se o tópico assinado é exatamente o mostrado acima.</li>
+          <li>Toque em <b>Enviar aviso de teste</b> abaixo. Se nada chegar em 1 minuto, mande /start para o bot no Telegram e tente de novo.</li>
         </ol>
         <form action={testarAviso}><button className="btn ghost" type="submit">Enviar aviso de teste</button></form>
       </details>

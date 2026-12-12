@@ -8,18 +8,40 @@ import { agoraBRT, atrasadas, avisarUmaVez, type Proximo } from "./saude.ts";
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dataBR = (s: string | null) => (s ? s.split("-").reverse().join("/") : "—");
 
-export async function avisar(cfg: Record<string, string>, titulo: string, mensagem: string, tags: string[], prioridade = 4) {
-  const topico = cfg.pref_ntfy_topico;
-  if (!topico) return false;
+/** Há algum canal de aviso configurado (Telegram ou ntfy)? */
+export const temCanal = (cfg: Record<string, string>) => !!((cfg.telegram_token && cfg.telegram_chat_id) || cfg.pref_ntfy_topico);
+
+// Telegram: limite por bot (não pelo IP compartilhado do Supabase, que esgota a cota grátis do ntfy).
+async function viaTelegram(cfg: Record<string, string>, titulo: string, mensagem: string) {
+  const texto = `${titulo}\n\n${mensagem}${cfg.site_url ? `\n\n${cfg.site_url}` : ""}`.slice(0, 4000);
+  const r = await fetch(`https://api.telegram.org/bot${cfg.telegram_token}/sendMessage`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: cfg.telegram_chat_id, text: texto, disable_web_page_preview: true }),
+    signal: AbortSignal.timeout(10000),
+  }).catch(() => null);
+  if (!r?.ok) console.error("telegram falhou", r?.status);
+  return !!r?.ok;
+}
+
+async function viaNtfy(cfg: Record<string, string>, titulo: string, mensagem: string, tags: string[], prioridade: number) {
   const r = await fetch("https://ntfy.sh", {
     method: "POST",
-    // Com `ntfy_token` em private.config o tópico pode ser protegido (ntfy com conta); sem ele, o nome do tópico é o segredo.
+    // Conta grátis do ntfy conta mensagens por IP (compartilhado no Supabase): só é confiável com plano pago.
     headers: { "content-type": "application/json", ...(cfg.ntfy_token ? { authorization: `Bearer ${cfg.ntfy_token}` } : {}) },
-    body: JSON.stringify({ topic: topico, title: titulo, message: mensagem, tags, priority: prioridade, click: cfg.site_url }),
+    body: JSON.stringify({ topic: cfg.pref_ntfy_topico, title: titulo, message: mensagem, tags, priority: prioridade, click: cfg.site_url }),
     signal: AbortSignal.timeout(10000),
   }).catch(() => null);
   if (!r?.ok) console.error("ntfy falhou", r?.status);
   return !!r?.ok;
+}
+
+/** Envia por todos os canais configurados; vale como enviado se ao menos um entregou. */
+export async function avisar(cfg: Record<string, string>, titulo: string, mensagem: string, tags: string[], prioridade = 4) {
+  let ok = false;
+  if (cfg.telegram_token && cfg.telegram_chat_id) ok = (await viaTelegram(cfg, titulo, mensagem)) || ok;
+  if (cfg.pref_ntfy_topico) ok = (await viaNtfy(cfg, titulo, mensagem, tags, prioridade)) || ok;
+  return ok;
 }
 
 // Confere as recomendações cujo sorteio já tem resultado
@@ -204,7 +226,7 @@ export async function recomendar(sb: SupabaseClient, cfg: Record<string, string>
   // Resumo semanal (segunda, a partir das 9h): prova de vida do canal de avisos, mesmo quando não há o que apostar.
   const { data: hojeD, hora } = agoraBRT(agora);
   let resumoSemanal: string | null = null;
-  if (new Date(`${hojeD}T12:00:00Z`).getUTCDay() === 1 && hora >= 9 && cfg.pref_ntfy_topico) {
+  if (new Date(`${hojeD}T12:00:00Z`).getUTCDay() === 1 && hora >= 9 && temCanal(cfg)) {
     const top = [...abertas].sort((a, b) => b.evCons - a.evCons).slice(0, 3)
       .map((a) => `${a.m.nome} R$ ${a.evCons.toFixed(2).replace(".", ",")}`).join(" · ");
     const indicadas = linhasPlano.map((l) => l.nome).join(", ");

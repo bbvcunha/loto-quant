@@ -8,7 +8,8 @@
 - Desde 28/11/2026 a Caixa também bloqueia o Apps Script (403). Cascata em `caixa.ts#buscarCaixa`: ponte → espelho
   gratuito api.guidi.dev.br (repassa o JSON da Caixa; só IP do Brasil; desliga com `guidi_desligado`) → Firecrawl com saída
   no Brasil (`firecrawl_key`, pago, só resultados devidos e lacunas).
-- Avisos ntfy: o ntfy.sh anônimo recusa (429, cota diária por IP compartilhado do Supabase). Precisa de `ntfy_token` válido.
+- Avisos: canal principal Telegram (`telegram_token` + `telegram_chat_id` em `private.config`). O ntfy.sh grátis conta por IP
+  (compartilhado no Supabase) e devolve 429 mesmo com conta/token; só serve com plano pago. `avisar` tenta todos os canais.
 - Migrações versionadas em `supabase/migrations/` (as anteriores a 11/12/2026 só existem no banco: falta um dump).
 
 ## Banco (schema `public`, leitura anônima; escrita só service_role)

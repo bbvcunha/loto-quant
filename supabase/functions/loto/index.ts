@@ -197,7 +197,7 @@ Deno.serve(async (req) => {
     else if (acao === "calibrar") resumo = await calibrar(sb, mod);
     else if (acao === "aviso_teste") {
       const enviado = await avisar(c, "Loto Quant: teste de aviso", "Se você recebeu isto, os avisos estão funcionando: oportunidades, resumo semanal e alarmes do sistema.", ["white_check_mark"], 3);
-      resumo = { enviado, topico_configurado: !!c.pref_ntfy_topico, _ok: enviado };
+      resumo = { enviado, telegram: !!(c.telegram_token && c.telegram_chat_id), ntfy: !!c.pref_ntfy_topico, _ok: enviado };
     }
     else if (acao === "retorno") resumo = await retornoExato(sb, mod);
     else if (acao === "ping") resumo = await relay(c.relay_url, c.relay_token, { action: "ping" });

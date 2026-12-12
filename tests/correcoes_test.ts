@@ -167,3 +167,28 @@ Deno.test("saúde: devidas e atrasadas pelo relógio de Brasília", () => {
   const manha = new Date("2026-12-12T10:00:00-03:00").getTime();
   assertEquals(atrasadas(prox, manha).map((p) => p.modalidade), ["megasena", "quina"]);
 });
+
+Deno.test("avisos: Telegram entrega mesmo quando o ntfy grátis devolve 429", async () => {
+  const { avisar, temCanal } = await import("../supabase/functions/loto/recomendar.ts");
+  const orig = globalThis.fetch;
+  const chamadas: { url: string; body: any }[] = [];
+  globalThis.fetch = ((url: any, init?: any) => {
+    const u = String(url);
+    chamadas.push({ url: u, body: JSON.parse(init.body) });
+    if (u.startsWith("https://api.telegram.org/")) return Promise.resolve(new Response(JSON.stringify({ ok: true })));
+    return Promise.resolve(new Response("daily message quota reached", { status: 429 }));
+  }) as typeof fetch;
+  try {
+    const cfg = { telegram_token: "123:abc", telegram_chat_id: "42", pref_ntfy_topico: "t", site_url: "https://s" };
+    assert(temCanal(cfg));
+    assert(await avisar(cfg, "Título", "Corpo", ["x"]));
+    const tg = chamadas.find((c) => c.url.includes("telegram"))!;
+    assertEquals(tg.url, "https://api.telegram.org/bot123:abc/sendMessage");
+    assertEquals(tg.body.chat_id, "42");
+    assert(tg.body.text.startsWith("Título\n\nCorpo"));
+    assertEquals(await avisar({ pref_ntfy_topico: "t" }, "a", "b", []), false); // só ntfy com 429
+    assert(!temCanal({ telegram_token: "123:abc" })); // sem chat_id não conta
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
