@@ -114,6 +114,7 @@ Deno.test("cascata: ponte com 403 cai para o Firecrawl só nos caminhos permitid
     const u = String(url);
     chamadas.push(u);
     if (u.startsWith("https://ponte")) return Promise.resolve(new Response(JSON.stringify({ results: { megasena: { status: 403 }, quina: { status: 403 } } })));
+    if (u.includes("guidi")) return Promise.resolve(new Response("bloqueado", { status: 403 }));
     const alvo = JSON.parse(init.body).url as string;
     return Promise.resolve(new Response(JSON.stringify({ success: true, data: { rawHtml: JSON.stringify({ ...jsonCaixa, alvo }), metadata: { statusCode: 200 } } })));
   }) as typeof fetch;
@@ -125,6 +126,30 @@ Deno.test("cascata: ponte com 403 cai para o Firecrawl só nos caminhos permitid
     assertEquals(chamadas.filter((c) => c.includes("firecrawl")).length, 1);
     const sem = await buscarCaixa({ relay_url: "https://ponte.exemplo/exec", relay_token: "x" }, ["megasena"]);
     assertEquals(sem.megasena.status, 403); // sem chave, sem reserva
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
+
+Deno.test("cascata: espelho guidi (grátis) vem antes do Firecrawl e é conferido", async () => {
+  const orig = globalThis.fetch;
+  const chamadas: string[] = [];
+  globalThis.fetch = ((url: any) => {
+    const u = String(url);
+    chamadas.push(u);
+    if (u.startsWith("https://ponte")) return Promise.resolve(new Response(JSON.stringify({ results: {} })));
+    if (u.endsWith("/megasena/ultimo")) return Promise.resolve(new Response(JSON.stringify(jsonCaixa)));
+    if (u.endsWith("/megasena/3000")) return Promise.resolve(new Response(JSON.stringify(jsonCaixa))); // veio 3097: rejeitar
+    return Promise.resolve(new Response(JSON.stringify({ success: true, data: { rawHtml: JSON.stringify({ ...jsonCaixa, numero: 3000 }), metadata: { statusCode: 200 } } })));
+  }) as typeof fetch;
+  try {
+    const r = await buscarCaixa({ relay_url: "https://ponte.exemplo/exec", relay_token: "x", firecrawl_key: "k" }, ["megasena", "megasena/3000"]);
+    assertEquals(r.megasena.fonte, "guidi");
+    assertEquals(r.megasena.data.numero, 3097);
+    assertEquals(r["megasena/3000"].fonte, "firecrawl"); // guidi devolveu outro concurso
+    assertEquals(chamadas.filter((c) => c.includes("firecrawl")).length, 1);
+    const off = await buscarCaixa({ relay_url: "https://ponte.exemplo/exec", relay_token: "x", guidi_desligado: "1" }, ["megasena"]);
+    assertEquals(off.megasena.status, 0);
   } finally {
     globalThis.fetch = orig;
   }

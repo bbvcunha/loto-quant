@@ -5,8 +5,10 @@
 - Vercel: projeto `loto-quant` (team `team_lpjTn5LRrzDMvfqAindzriPB`), root `web/`, deploy automático a cada push em `main`.
 - A Caixa bloqueia IPs de nuvem (Azion 403). Toda chamada à Caixa passa pela ponte Apps Script (`relay/Relay.gs`)
   instalada na planilha Loto. URL e token ficam em `private.config` — nunca no repositório.
-- Desde 28/11/2026 a Caixa também bloqueia o Apps Script (403). Fonte reserva: Firecrawl com saída no Brasil
-  (`caixa.ts#buscarCaixa`), ativada por `firecrawl_key` em `private.config`, só para resultados devidos.
+- Desde 28/11/2026 a Caixa também bloqueia o Apps Script (403). Cascata em `caixa.ts#buscarCaixa`: ponte → espelho
+  gratuito api.guidi.dev.br (repassa o JSON da Caixa; só IP do Brasil; desliga com `guidi_desligado`) → Firecrawl com saída
+  no Brasil (`firecrawl_key`, pago, só resultados devidos e lacunas).
+- Avisos ntfy: o ntfy.sh anônimo recusa (429, cota diária por IP compartilhado do Supabase). Precisa de `ntfy_token` válido.
 - Migrações versionadas em `supabase/migrations/` (as anteriores a 11/12/2026 só existem no banco: falta um dump).
 
 ## Banco (schema `public`, leitura anônima; escrita só service_role)

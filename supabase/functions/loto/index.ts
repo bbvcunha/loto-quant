@@ -58,7 +58,7 @@ async function sync() {
   for (const s of slugs) {
     const res = r[s];
     if (res?.status !== 200) { resumo[s] = { erro: res?.status ?? "sem resposta", detalhe: res?.erro }; falhas.push(s); continue; }
-    const cc = deApi(s, res.data, `caixa:api/${s}${res.fonte === "firecrawl" ? "+firecrawl" : ""}`);
+    const cc = deApi(s, res.data, `caixa:api/${s}${res.fonte && res.fonte !== "ponte" ? "+" + res.fonte : ""}`);
     novos.push(cc);
     resumo[s] = res.fonte === "ponte" ? cc.concurso : { concurso: cc.concurso, fonte: res.fonte };
     const { data: falt } = await sb.rpc("concursos_faltantes", { p_mod: s, p_ate: cc.concurso, p_limite: 25 });
@@ -72,7 +72,7 @@ async function sync() {
     const linhas: Concurso[] = [];
     for (const p of lote) {
       const x = rr[p];
-      if (x?.status === 200) linhas.push(deApi(p.split("/")[0], x.data, `caixa:api/${p}`));
+      if (x?.status === 200) linhas.push(deApi(p.split("/")[0], x.data, `caixa:api/${p}${x.fonte && x.fonte !== "ponte" ? "+" + x.fonte : ""}`));
     }
     await upsertConcursos(linhas, true);
     preenchidos += linhas.length;
