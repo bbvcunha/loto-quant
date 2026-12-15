@@ -1,16 +1,16 @@
 {
   "meta": {
-    "projectName": "Loto Quant",
-    "subtitle": "Coleta em cascata, motor estatístico, carteira semanal e auditoria em R$ para as 9 loterias da Caixa",
+    "projectName": "Loto Quant — Operação",
+    "subtitle": "Rotina diária, dia de sorteio (08h), auditoria semanal e contingência R$ 0 para as 9 loterias da Caixa",
     "brandLetter": "L",
     "startDate": "2026-12-15",
-    "defaultHoursPerDay": 6,
+    "defaultHoursPerDay": 1,
     "maxParallelAgents": 2,
     "repoUrl": "https://github.com/bbvcunha/loto-quant",
     "monthlyProdCost": {
       "label": "R$ 0/mês",
-      "labSummary": "Custo zero em todas as fases (Supabase Free, Vercel Hobby, Telegram Bot, api.guidi.dev.br, Apps Script e GitHub Actions/Pages)",
-      "breakdown": "Supabase Free R$ 0 · Vercel Hobby R$ 0 · Telegram & api.guidi.dev.br R$ 0 · Apps Script & GitHub R$ 0 (Firecrawl pago desativado)",
+      "labSummary": "Operação contínua a custo zero (Supabase Free, Vercel Hobby, Telegram Bot, api.guidi.dev.br, Apps Script e GitHub Pages)",
+      "breakdown": "Supabase Free R$ 0 · Vercel Hobby R$ 0 · Telegram & api.guidi.dev.br R$ 0 · Apps Script & GitHub R$ 0",
       "months": [
         { "m": "Dez/26", "total": 0, "segments": [{ "v": 0, "c": "#22c55e" }] },
         { "m": "Jan/27", "total": 0, "segments": [{ "v": 0, "c": "#22c55e" }] },
@@ -23,281 +23,183 @@
   },
   "travas": [
     {
-      "title": "Orçamento R$ 0/mês (Zero Custos)",
-      "desc": "Operação 100% em planos gratuitos: Supabase Free, Vercel Hobby, Telegram Bot, espelho api.guidi.dev.br, Google Apps Script e GitHub Pages/Actions. Firecrawl pago permanece desativado."
+      "title": "Regra do Limiar (EV Conservador ≥ 1,00)",
+      "desc": "Só entra dinheiro em loteria com ev_conservador >= pref_alerta_minimo (padrão 1,00). Abaixo disso, a decisão operacional obrigatória é NÃO APOSTAR."
     },
     {
-      "title": "Limite de ~2s de CPU na Edge Function",
-      "desc": "Nunca disparar as 9 modalidades em paralelo. Backtest sempre em lotes de 1200 (loto-backfill) e rotinas pg_cron escalonadas (:17–:33)."
+      "title": "Congelamento às 08h do Dia do Sorteio",
+      "desc": "A carteira da semana (seg–dom) congela no prazo das 8h do dia do sorteio; o custo das indicações congeladas já é descontado do orçamento da rodada."
     },
     {
       "title": "Previsões ao_vivo Imutáveis",
-      "desc": "Gravadas antes do sorteio e nunca sobrescritas. Alteração de lógica exige subir VERSAO em motor.ts e recalcular apenas origem='backtest'."
+      "desc": "Gravadas antes do sorteio e nunca sobrescritas. Qualquer ajuste de estratégia exige subir VERSAO em motor.ts e recalcular só origem='backtest'."
     },
     {
-      "title": "Rigor Estatístico (z ≥ 3 e Régua Exata)",
-      "desc": "Toda estratégia é julgada contra controle aleatório com veredito z ≥ 3. Anti-multidão só ativa com t_oos ≥ 3 e desliga se z ≤ -2."
+      "title": "Rigor Estatístico (z ≥ 3 e Anti-Multidão)",
+      "desc": "Veredito de estratégia exige z >= 3 contra controle aleatório. Anti-multidão só ativa com t_oos >= 3 (z >= 1,64) e desliga se z <= -2."
     },
     {
-      "title": "Segredos Fora do Repositório",
-      "desc": "Tokens (telegram_token, LOTO_ADMIN_TOKEN, URL/token da ponte) ficam apenas em private.config no Supabase e env vars na Vercel."
+      "title": "Custo Zero Permanente (R$ 0/mês)",
+      "desc": "Manter firecrawl_key vazia em private.config. Cascata de coleta opera em modo gratuito: ponte Relay.gs -> espelho api.guidi.dev.br."
     },
     {
-      "title": "Cascata Anti-403 da Caixa",
-      "desc": "Ordem fixa em caixa.ts: ponte Apps Script (Relay.gs) -> espelho gratuito api.guidi.dev.br (IP Brasil) -> fallback emergencial sem custo."
+      "title": "Limite de ~2s de CPU na Edge Function",
+      "desc": "Nunca disparar as 9 modalidades em paralelo manualmente; deixar o pg_cron escalonado (:17–:33) e o loto-backfill em lotes de 1200 trabalharem."
     }
   ],
   "lanes": [
-    "Bruno (Operação & Painéis)",
-    "Motor & Supabase (Edge/SQL)",
-    "Coleta & Alertas (Relay/Telegram)",
-    "Frontend Vercel (Next.js 16)",
-    "CI, QA & PainelBB (GitHub)"
+    "Bruno (Decisão & Apostas)",
+    "Painel Web (Vercel)",
+    "Alertas (Telegram)",
+    "Banco & Crons (Supabase)",
+    "Evolução & CI (IA / GitHub)"
   ],
   "phases": [
-    { "id": 1, "name": "Fase 1 — Fundação v1 & Motor Estatístico (Base Entregue)" },
-    { "id": 2, "name": "Fase 2 — Baseline SQL, Painéis Externos & Hardening" },
-    { "id": 3, "name": "Fase 3 — Operação Mega da Virada (31/12) & Auditoria Contínua" }
+    { "id": 1, "name": "Fase 1 — Rotina Diária (Monitoramento & Sinais)" },
+    { "id": 2, "name": "Fase 2 — Dia de Sorteio & Congelamento (08h)" },
+    { "id": 3, "name": "Fase 3 — Rotina Semanal (Domingo & Segunda-Feira)" },
+    { "id": 4, "name": "Fase 4 — Contingência, Motor & Mega da Virada (Sob Demanda)" }
   ],
   "tasks": [
     {
       "code": "1.1",
-      "short": "Ponte & Cascata Caixa",
-      "title": "Ponte Apps Script (Relay.gs) e coleta em cascata anti-403",
-      "phase": 1,
-      "laneIndex": 2,
-      "omShape": "rect",
-      "stakeholders": ["Bruno"],
-      "type": "IA",
-      "track": "main",
-      "suggestedAgent": "Agente Coleta",
-      "worktreeCmd": "",
-      "dependsOn": [],
-      "model": "Carbon",
-      "claudeModel": "Sonnet",
-      "reasoning": "Implementação da cascata ponte Apps Script -> espelho gratuito api.guidi.dev.br -> fallback opcional sem bloquear IPs de nuvem.",
-      "tokensIn": 18000,
-      "tokensOut": 4500,
-      "saveFile": "supabase/functions/loto/caixa.ts",
-      "actionMin": 30,
-      "aiWaitMin": 15,
-      "costBrl": 0,
-      "isValidation": false,
-      "forceNewDay": false,
-      "prompt": "Implemente em relay/Relay.gs e supabase/functions/loto/caixa.ts a coleta em cascata para as 9 loterias da Caixa: (1) ponte Apps Script, (2) espelho gratuito api.guidi.dev.br com toggle guidi_desligado em private.config e (3) fallback opcional. Retorne a fonte usada em cada resposta.",
-      "openBefore": [],
-      "copyMap": [],
-      "steps": [],
-      "screenSpec": null,
-      "verification": {
-        "type": "all",
-        "rules": [
-          { "kind": "files_exist", "paths": ["relay/Relay.gs", "supabase/functions/loto/caixa.ts"] },
-          { "kind": "content_regex", "path": "supabase/functions/loto/caixa.ts", "pattern": "api\\.guidi\\.dev\\.br", "flags": "i" }
-        ]
-      }
-    },
-    {
-      "code": "1.2",
-      "short": "Motor & Carteira",
-      "title": "Motor estatístico, backtest em lotes de 1200 e carteira semanal",
-      "phase": 1,
-      "laneIndex": 1,
-      "omShape": "rect",
-      "stakeholders": ["Bruno"],
-      "type": "IA",
-      "track": "A",
-      "suggestedAgent": "Agente Motor",
-      "worktreeCmd": "git worktree add ../wt-motor -b feat/motor-carteira",
-      "dependsOn": ["1.1"],
-      "model": "Carbon",
-      "claudeModel": "Opus",
-      "reasoning": "Núcleo quantitativo: geração de bilhetes espalhados + anti-multidão, EV conservador, regra Mega da Virada, régua exata em R$ e calibração semanal.",
-      "tokensIn": 42000,
-      "tokensOut": 12000,
-      "saveFile": "supabase/functions/loto/motor.ts",
-      "actionMin": 60,
-      "aiWaitMin": 30,
-      "costBrl": 0,
-      "isValidation": false,
-      "forceNewDay": false,
-      "prompt": "Construa o motor em supabase/functions/loto/ (motor.ts, portfolio.ts, ev.ts, retorno.ts, calibracao.ts, recomendar.ts, saude.ts) respeitando o teto de ~2s de CPU por chamada, backtest em lotes de 1200, congelamento 8h do dia do sorteio, régua exata em R$ e veredito z >= 3.",
-      "openBefore": [],
-      "copyMap": [],
-      "steps": [],
-      "screenSpec": null,
-      "verification": {
-        "type": "all",
-        "rules": [
-          {
-            "kind": "files_exist",
-            "paths": [
-              "supabase/functions/loto/motor.ts",
-              "supabase/functions/loto/portfolio.ts",
-              "supabase/functions/loto/ev.ts",
-              "supabase/functions/loto/retorno.ts",
-              "supabase/functions/loto/calibracao.ts",
-              "supabase/functions/loto/recomendar.ts",
-              "supabase/functions/loto/saude.ts"
-            ]
-          },
-          { "kind": "content_regex", "path": "supabase/functions/loto/motor.ts", "pattern": "gerarBilhetes", "flags": "" }
-        ]
-      }
-    },
-    {
-      "code": "1.3",
-      "short": "Painel Next.js 16",
-      "title": "Painel Web Next.js 16 (Carteira, Placar, Histórico e Sistema)",
+      "short": "Saúde da Coleta (:05)",
+      "title": "Conferir saúde da coleta diária (loto-sync :05 e ausência de alarme 24h)",
       "phase": 1,
       "laneIndex": 3,
-      "omShape": "doc",
-      "stakeholders": ["Bruno"],
-      "type": "IA",
-      "track": "B",
-      "suggestedAgent": "Agente Web",
-      "worktreeCmd": "git worktree add ../wt-web -b feat/web-painel",
-      "dependsOn": ["1.1"],
-      "model": "Hydrogen",
-      "claudeModel": "Sonnet",
-      "reasoning": "Interface Next.js 16 / React 19 na Vercel com abas Carteira, Histórico (Previsto x Saiu), Placar em R$ e Sistema/Avisos.",
-      "tokensIn": 32000,
-      "tokensOut": 9500,
-      "saveFile": "web/app/page.tsx",
-      "actionMin": 60,
-      "aiWaitMin": 25,
-      "costBrl": 0,
-      "isValidation": false,
-      "forceNewDay": false,
-      "prompt": "Implemente o painel em web/ usando Next.js 16, React 19 e TypeScript com as telas Carteira, Histórico (Previsto x Saiu), Placar em R$ e Sistema, consumindo Supabase em leitura anônima e RPCs administrativas protegidas por LOTO_ADMIN_TOKEN.",
-      "openBefore": [],
-      "copyMap": [],
-      "steps": [],
-      "screenSpec": null,
-      "verification": {
-        "type": "all",
-        "rules": [
-          {
-            "kind": "files_exist",
-            "paths": [
-              "web/package.json",
-              "web/app/page.tsx",
-              "web/app/Carteira.tsx",
-              "web/app/placar/page.tsx",
-              "web/app/historico/page.tsx",
-              "web/app/sistema/page.tsx"
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "code": "1.4",
-      "short": "Migração 11/12 & CI",
-      "title": "Migração 11/12, avisos Telegram e CI Deno + TypeScript",
-      "phase": 1,
-      "laneIndex": 4,
       "omShape": "rect",
-      "stakeholders": ["Bruno"],
-      "type": "IA",
-      "track": "main",
-      "suggestedAgent": "Agente QA",
-      "worktreeCmd": "",
-      "dependsOn": ["1.2", "1.3"],
-      "model": "Hydrogen",
-      "claudeModel": "Sonnet",
-      "reasoning": "Consolidação das correções críticas (PR #1 e #2), troca de avisos para Telegram e validação automatizada no GitHub Actions.",
-      "tokensIn": 24000,
-      "tokensOut": 6000,
-      "saveFile": ".github/workflows/testes.yml",
-      "actionMin": 35,
-      "aiWaitMin": 15,
-      "costBrl": 0,
-      "isValidation": true,
-      "forceNewDay": false,
-      "prompt": "Finalize a migração supabase/migrations/20261211120000_correcoes_criticas.sql, os testes Deno em tests/correcoes_test.ts e tests/novo_test.ts e o workflow .github/workflows/testes.yml com deno check, deno test e tsc --noEmit em web/.",
-      "openBefore": [],
-      "copyMap": [],
-      "steps": [],
-      "screenSpec": null,
-      "verification": {
-        "type": "all",
-        "rules": [
-          {
-            "kind": "files_exist",
-            "paths": [
-              "supabase/migrations/20261211120000_correcoes_criticas.sql",
-              "tests/correcoes_test.ts",
-              "tests/novo_test.ts",
-              ".github/workflows/testes.yml"
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "code": "2.1",
-      "short": "PainelBB & GitHub Pages",
-      "title": "Instalar PainelBB e ativar GitHub Pages + painelbb-sync.yml",
-      "phase": 2,
-      "laneIndex": 4,
-      "omShape": "doc",
       "stakeholders": ["Bruno"],
       "type": "Humana",
       "track": "main",
-      "suggestedAgent": "Bruno (GitHub)",
+      "suggestedAgent": "Bruno (Diário)",
       "worktreeCmd": "",
-      "dependsOn": ["1.4"],
+      "dependsOn": [],
       "model": "Neon",
       "claudeModel": "Haiku",
-      "reasoning": "Publicação do painel executivo em docs/painelbb/ com atualização automática de progresso a cada push em main.",
+      "reasoning": "Checagem rápida de 2 minutos para garantir que os resultados oficiais da Caixa entraram via api.guidi.dev.br sem falha parcial (ok=true).",
       "tokensIn": 0,
       "tokensOut": 0,
-      "saveFile": "docs/painelbb/plan.data.json",
-      "actionMin": 25,
+      "saveFile": "",
+      "actionMin": 5,
       "aiWaitMin": 0,
       "costBrl": 0,
       "isValidation": false,
-      "forceNewDay": true,
+      "forceNewDay": false,
       "prompt": "",
       "openBefore": [
-        "https://github.com/bbvcunha/loto-quant/settings/pages",
-        "https://github.com/bbvcunha/loto-quant/actions"
+        "https://loto-quant.vercel.app/sistema",
+        "https://supabase.com/dashboard/project/aykwddmxbfjrlakswvyj/sql/new"
       ],
       "copyMap": [
-        ["plan.data.json gerado", "docs/painelbb/plan.data.json"],
-        ["bbvcunha/PainelBB (templates)", "docs/painelbb/index.html + verify-progress.mjs + .github/workflows/painelbb-sync.yml"]
+        ["SELECT created_at, acao, ok, resumo FROM execucoes ORDER BY 1 DESC LIMIT 10;", "Supabase SQL Editor (só se o painel acusar atraso)"]
       ],
       "steps": [
-        "1. Salve o JSON em docs/painelbb/plan.data.json.",
-        "2. Copie index.html, verify-progress.mjs e painelbb-sync.yml a partir de bbvcunha/PainelBB.",
-        "3. Faça commit e push para a branch main.",
-        "4. Abra o GitHub em Settings -> Pages (menu esquerdo).",
-        "5. Em 'Build and deployment -> Source', troque para 'GitHub Actions' e aguarde o workflow painelbb-sync ficar verde na aba Actions.",
-        "6. Abra a URL do GitHub Pages no navegador/iPhone e confirme que a Fase 1 já aparece concluída automaticamente."
+        "1. Abra a aba 'Sistema' no painel Loto Quant.",
+        "2. Confirme que a última execução de loto-sync está recente (rodando de hora em hora no minuto :05) e sem erro.",
+        "3. Se houver qualquer registro ok=false ou alerta de coleta parada, rode a consulta em execucoes no Supabase para identificar a fonte (ponte ou guidi)."
       ],
       "screenSpec": {
-        "url": "https://github.com/bbvcunha/loto-quant/settings/pages",
-        "caption": "GitHub -> Settings -> Pages: ativar Source = GitHub Actions",
-        "sidebar": ["General", "Collaborators", "Branches", "Actions", "Pages", "Secrets"],
+        "url": "https://loto-quant.vercel.app/sistema",
+        "caption": "Painel Loto Quant -> aba Sistema: status da coleta e últimas execuções",
+        "sidebar": ["Carteira", "Histórico", "Placar", "Sistema"],
         "boxes": [
           {
             "x": 20,
             "y": 16,
             "w": 74,
             "h": 34,
-            "title": "Build and deployment",
-            "lines": ["Source: [ GitHub Actions v ]", "Workflow ativo: .github/workflows/painelbb-sync.yml"],
+            "title": "Saúde da Coleta (loto-sync :05)",
+            "lines": [
+              "Fonte ativa: api.guidi.dev.br (custo R$ 0)",
+              "Status: OK · sem alarme de coleta parada (24h)"
+            ],
             "pin": "1",
-            "tone": "accent"
+            "tone": "ok"
           },
           {
             "x": 20,
             "y": 56,
             "w": 74,
             "h": 28,
-            "title": "Your site is live at",
-            "lines": ["https://bbvcunha.github.io/loto-quant/", "Status: Deployed via GitHub Actions"],
+            "title": "Se acusar atraso -> Supabase execucoes",
+            "lines": [
+              "SELECT created_at, acao, ok, resumo FROM execucoes ORDER BY 1 DESC LIMIT 10;"
+            ],
+            "pin": "2",
+            "tone": "accent"
+          }
+        ]
+      },
+      "verification": {
+        "type": "any",
+        "rules": [
+          { "kind": "commit_tag", "tag": "[done:1.1]" }
+        ]
+      }
+    },
+    {
+      "code": "1.2",
+      "short": "Checar EV & Carteira",
+      "title": "Conferir EV conservador das 9 loterias na aba Carteira",
+      "phase": 1,
+      "laneIndex": 1,
+      "omShape": "doc",
+      "stakeholders": ["Bruno"],
+      "type": "Humana",
+      "track": "A",
+      "suggestedAgent": "Bruno (Carteira)",
+      "worktreeCmd": "",
+      "dependsOn": ["1.1"],
+      "model": "Neon",
+      "claudeModel": "Haiku",
+      "reasoning": "Verificar se algum concurso acumulado cruzou o limiar pref_alerta_minimo (1,00) para entrar na rodada semanal.",
+      "tokensIn": 0,
+      "tokensOut": 0,
+      "saveFile": "",
+      "actionMin": 5,
+      "aiWaitMin": 0,
+      "costBrl": 0,
+      "isValidation": false,
+      "forceNewDay": false,
+      "prompt": "",
+      "openBefore": [
+        "https://loto-quant.vercel.app/"
+      ],
+      "copyMap": [],
+      "steps": [
+        "1. Abra a tela inicial ('Carteira') do painel Loto Quant.",
+        "2. Observe a coluna de EV conservador para as 9 loterias abertas na semana (seg–dom).",
+        "3. Se todas estiverem abaixo de 1,00, a tela mostrará 'não apostar' — nenhuma ação necessária hoje.",
+        "4. Se alguma cruzar EV >= 1,00, confira o prazo de congelamento (08h do dia do sorteio) e siga para a Fase 2."
+      ],
+      "screenSpec": {
+        "url": "https://loto-quant.vercel.app/",
+        "caption": "Painel Loto Quant -> aba Carteira: EV conservador e indicação da rodada",
+        "sidebar": ["Carteira", "Histórico", "Placar", "Sistema"],
+        "boxes": [
+          {
+            "x": 20,
+            "y": 14,
+            "w": 74,
+            "h": 34,
+            "title": "Plano da Rodada (carteira_plano)",
+            "lines": [
+              "Orçamento semanal restante · Objetivo: ev · Limiar: 1,00",
+              "Indicação: Jogar (EV >= 1,00) ou Não apostar (EV < 1,00)"
+            ],
+            "pin": "1",
+            "tone": "accent"
+          },
+          {
+            "x": 20,
+            "y": 54,
+            "w": 74,
+            "h": 30,
+            "title": "9 Loterias Abertas",
+            "lines": [
+              "Prazo de congelamento: 08h do dia do sorteio",
+              "Bilhetes indicados: n_carteira primeiros (espalhados + anti-multidão)"
+            ],
             "pin": "2",
             "tone": "ok"
           }
@@ -306,87 +208,212 @@
       "verification": {
         "type": "any",
         "rules": [
-          {
-            "kind": "files_exist",
-            "paths": [
-              "docs/painelbb/index.html",
-              "docs/painelbb/plan.data.json",
-              ".github/workflows/painelbb-sync.yml"
-            ]
-          },
-          { "kind": "commit_tag", "tag": "[done:2.1]" }
+          { "kind": "commit_tag", "tag": "[done:1.2]" }
         ]
       }
     },
     {
-      "code": "2.2",
-      "short": "Painel Supabase",
-      "title": "Auditar Supabase (private.config, pg_cron, Edge Function e dump SQL)",
-      "phase": 2,
-      "laneIndex": 0,
+      "code": "1.3",
+      "short": "Alertas Telegram",
+      "title": "Ler alertas automáticos no Telegram (oportunidade, prêmio ou saúde)",
+      "phase": 1,
+      "laneIndex": 2,
       "omShape": "rect",
       "stakeholders": ["Bruno"],
       "type": "Humana",
-      "track": "A",
-      "suggestedAgent": "Bruno (Painel Supabase)",
+      "track": "B",
+      "suggestedAgent": "Bruno (Telegram)",
       "worktreeCmd": "",
-      "dependsOn": ["2.1"],
+      "dependsOn": ["1.1"],
       "model": "Neon",
       "claudeModel": "Haiku",
-      "reasoning": "Conferência visual no Supabase (projeto aykwddmxbfjrlakswvyj) para validar chaves, crons ativos e extrair o schema atual para versionamento.",
+      "reasoning": "Acompanhar notificações push sem precisar abrir o painel o tempo todo.",
       "tokensIn": 0,
       "tokensOut": 0,
       "saveFile": "",
-      "actionMin": 45,
+      "actionMin": 3,
       "aiWaitMin": 0,
       "costBrl": 0,
       "isValidation": false,
       "forceNewDay": false,
       "prompt": "",
       "openBefore": [
-        "https://supabase.com/dashboard/project/aykwddmxbfjrlakswvyj/sql/new",
-        "https://supabase.com/dashboard/project/aykwddmxbfjrlakswvyj/functions"
+        "https://web.telegram.org/"
       ],
-      "copyMap": [
-        ["SELECT chave FROM private.config;", "SQL Editor -> conferir chaves ativas sem expor valores"],
-        ["SELECT jobname, schedule, active FROM cron.job;", "SQL Editor -> conferir loto-sync, loto-prever-*, loto-backfill, loto-placar"],
-        ["supabase db dump --schema public,private", "Terminal local -> base para tarefa 2.6"]
-      ],
+      "copyMap": [],
       "steps": [
-        "1. Abra o painel do Supabase no projeto loto-quant (ref aykwddmxbfjrlakswvyj, região sa-east-1).",
-        "2. No menu esquerdo, clique em 'SQL Editor' -> 'New query'.",
-        "3. Rode SELECT chave FROM private.config; e confirme que existem admin_token, pref_orcamento, pref_alerta_minimo e que firecrawl_key está vazia (custo zero).",
-        "4. Rode SELECT jobname, schedule, active FROM cron.job; e confirme que todos os jobs (loto-sync, loto-prever-*, loto-retorno-exato-*, loto-backfill, loto-placar, loto-calibrar-*) estão active = true.",
-        "5. No menu esquerdo, clique em 'Edge Functions' -> 'loto' -> aba 'Logs' e confirme ausência de timeout (>2s).",
-        "6. Gere o dump de schema (sem dados) com supabase db dump --schema public,private > /tmp/baseline.sql para a tarefa 2.6 e faça commit com [done:2.2]."
+        "1. Abra a conversa com o bot Loto Quant no Telegram.",
+        "2. Classifique o aviso recebido: Oportunidade (nova indicação EV >= 1,00), Prêmio (acerto em bilhete indicado) ou Alarme de Coleta Parada.",
+        "3. Se for Oportunidade, siga para a Fase 2; se for Alarme de Coleta, acione a tarefa 4.1."
       ],
       "screenSpec": {
-        "url": "https://supabase.com/dashboard/project/aykwddmxbfjrlakswvyj/sql/new",
-        "caption": "Supabase Dashboard -> SQL Editor & Edge Functions (projeto loto-quant)",
-        "sidebar": ["Table Editor", "SQL Editor", "Database", "Edge Functions", "Integrations (Cron)", "Project Settings"],
+        "url": "https://web.telegram.org/",
+        "caption": "Telegram -> Bot Loto Quant: avisos automáticos de oportunidade, prêmio e saúde",
+        "sidebar": ["Chats", "Bot Loto Quant", "Saved Messages"],
+        "boxes": [
+          {
+            "x": 22,
+            "y": 16,
+            "w": 72,
+            "h": 34,
+            "title": "Aviso: Oportunidade / Prêmio",
+            "lines": [
+              "Oportunidade: loteria X atingiu EV >= 1,00 (congelamento 08h)",
+              "Prêmio: bilhete indicado premiado no concurso N"
+            ],
+            "pin": "1",
+            "tone": "ok"
+          },
+          {
+            "x": 22,
+            "y": 56,
+            "w": 72,
+            "h": 28,
+            "title": "Aviso: Alarme de Coleta (máx. 1/24h)",
+            "lines": [
+              "Se aparecer -> abrir tarefa 4.1 (Contingência R$ 0)"
+            ],
+            "pin": "2",
+            "tone": "accent"
+          }
+        ]
+      },
+      "verification": {
+        "type": "any",
+        "rules": [
+          { "kind": "commit_tag", "tag": "[done:1.3]" }
+        ]
+      }
+    },
+    {
+      "code": "2.1",
+      "short": "Ajuste até 07h50",
+      "title": "Ajustar orçamento, limiar ou objetivo antes do congelamento (até 07h50)",
+      "phase": 2,
+      "laneIndex": 1,
+      "omShape": "rect",
+      "stakeholders": ["Bruno"],
+      "type": "Humana",
+      "track": "main",
+      "suggestedAgent": "Bruno (Preferências)",
+      "worktreeCmd": "",
+      "dependsOn": ["1.2", "1.3"],
+      "model": "Neon",
+      "claudeModel": "Haiku",
+      "reasoning": "Qualquer mudança de orçamento ou objetivo (ev/prob/jackpot/equilibrado) precisa ocorrer antes das 08h para recalcular a carteira antes do freeze.",
+      "tokensIn": 0,
+      "tokensOut": 0,
+      "saveFile": "",
+      "actionMin": 5,
+      "aiWaitMin": 0,
+      "costBrl": 0,
+      "isValidation": false,
+      "forceNewDay": true,
+      "prompt": "",
+      "openBefore": [
+        "https://loto-quant.vercel.app/sistema"
+      ],
+      "copyMap": [
+        ["LOTO_ADMIN_TOKEN", "Painel -> aba Sistema -> Token Admin para salvar preferências"]
+      ],
+      "steps": [
+        "1. Antes das 07h50 do dia do sorteio, abra a aba 'Sistema' se quiser alterar o orçamento da semana.",
+        "2. Informe seu LOTO_ADMIN_TOKEN e ajuste pref_orcamento, pref_alerta_minimo (padrão 1,00) ou pref_objetivo (padrão ev).",
+        "3. Clique em Salvar: o sistema dispara automaticamente a ação 'recomendar' e atualiza a carteira antes do congelamento das 08h."
+      ],
+      "screenSpec": {
+        "url": "https://loto-quant.vercel.app/sistema",
+        "caption": "Painel Loto Quant -> aba Sistema: ajuste de parâmetros antes das 08h",
+        "sidebar": ["Carteira", "Histórico", "Placar", "Sistema"],
+        "boxes": [
+          {
+            "x": 20,
+            "y": 16,
+            "w": 74,
+            "h": 40,
+            "title": "Preferências da Rodada (RPC salvar_preferencias)",
+            "lines": [
+              "Orçamento semanal (seg–dom) · Limiar EV: 1,00",
+              "Objetivo: [ ev | prob | jackpot | equilibrado ]",
+              "Salvar antes das 07h50 recalcula automaticamente"
+            ],
+            "pin": "1",
+            "tone": "accent"
+          }
+        ]
+      },
+      "verification": {
+        "type": "any",
+        "rules": [
+          { "kind": "commit_tag", "tag": "[done:2.1]" }
+        ]
+      }
+    },
+    {
+      "code": "2.2",
+      "short": "Registrar Bilhetes (08h+)",
+      "title": "Executar apostas da carteira congelada (após 08h) nas Loterias Caixa",
+      "phase": 2,
+      "laneIndex": 0,
+      "omShape": "rect",
+      "stakeholders": ["Bruno"],
+      "type": "Humana",
+      "track": "main",
+      "suggestedAgent": "Bruno (Execução)",
+      "worktreeCmd": "",
+      "dependsOn": ["2.1"],
+      "model": "Neon",
+      "claudeModel": "Haiku",
+      "reasoning": "Execução disciplinada dos bilhetes exatamente como congelados pelo motor (espalhados + anti-multidão), sem improviso manual.",
+      "tokensIn": 0,
+      "tokensOut": 0,
+      "saveFile": "",
+      "actionMin": 15,
+      "aiWaitMin": 0,
+      "costBrl": 0,
+      "isValidation": true,
+      "forceNewDay": false,
+      "prompt": "",
+      "openBefore": [
+        "https://loto-quant.vercel.app/",
+        "https://www.loteriasonline.caixa.gov.br/"
+      ],
+      "copyMap": [
+        ["Dezenas dos n_carteira bilhetes congelados (aba Carteira)", "Loterias Online Caixa ou Lotérica"]
+      ],
+      "steps": [
+        "1. Após as 08h do dia do sorteio, abra a aba 'Carteira' e confirme o selo de carteira congelada.",
+        "2. Se a recomendação for 'não apostar', encerre aqui e preserve o orçamento.",
+        "3. Se houver bilhetes indicados (jogar = true), copie exatamente os n_carteira primeiros bilhetes listados.",
+        "4. Registre as apostas no portal/app Loterias Caixa antes do horário de encerramento oficial do concurso.",
+        "5. Guarde o comprovante (o painel já guarda o registro imutável das dezenas indicadas)."
+      ],
+      "screenSpec": {
+        "url": "https://loto-quant.vercel.app/",
+        "caption": "Aba Carteira (congelada às 08h) -> copiar dezenas para Loterias Caixa",
+        "sidebar": ["Carteira", "Histórico", "Placar", "Sistema"],
         "boxes": [
           {
             "x": 20,
             "y": 14,
             "w": 74,
-            "h": 36,
-            "title": "SQL Editor — Conferência Rápida",
+            "h": 34,
+            "title": "Carteira Congelada (08h)",
             "lines": [
-              "SELECT chave FROM private.config;",
-              "SELECT jobname, schedule, active FROM cron.job;"
+              "Bilhetes #1..#N (n_carteira > 0)",
+              "Regra: nunca alterar dezenas manualmente fora do modelo"
             ],
             "pin": "1",
             "tone": "accent"
           },
           {
             "x": 20,
-            "y": 56,
+            "y": 54,
             "w": 74,
-            "h": 28,
-            "title": "Edge Functions -> loto -> Logs",
+            "h": 30,
+            "title": "Loterias Online Caixa",
             "lines": [
-              "Status: Active (sa-east-1 · Free Tier R$ 0)",
-              "Checar: nenhum erro 504 / CPU limit"
+              "Preencher exatamente os bilhetes indicados e salvar comprovante"
             ],
             "pin": "2",
             "tone": "ok"
@@ -402,72 +429,65 @@
     },
     {
       "code": "2.3",
-      "short": "Painel Telegram",
-      "title": "Conferir Bot do Telegram (BotFather + chat_id em private.config)",
+      "short": "Previsto × Saiu",
+      "title": "Conferir resultado pós-sorteio na aba Histórico (Previsto × Saiu)",
       "phase": 2,
-      "laneIndex": 0,
-      "omShape": "rect",
+      "laneIndex": 1,
+      "omShape": "doc",
       "stakeholders": ["Bruno"],
       "type": "Humana",
-      "track": "B",
-      "suggestedAgent": "Bruno (Telegram)",
+      "track": "main",
+      "suggestedAgent": "Bruno (Conferência)",
       "worktreeCmd": "",
-      "dependsOn": ["2.1"],
+      "dependsOn": ["2.2"],
       "model": "Neon",
       "claudeModel": "Haiku",
-      "reasoning": "Garantir canal principal de alertas 100% gratuito no Telegram após limite 429 do ntfy.sh grátis.",
+      "reasoning": "Auditoria transparente pós-sorteio comparando previsões ao_vivo congeladas com as dezenas oficiais sorteadas.",
       "tokensIn": 0,
       "tokensOut": 0,
       "saveFile": "",
-      "actionMin": 25,
+      "actionMin": 5,
       "aiWaitMin": 0,
       "costBrl": 0,
       "isValidation": false,
       "forceNewDay": false,
       "prompt": "",
       "openBefore": [
-        "https://t.me/BotFather",
-        "https://supabase.com/dashboard/project/aykwddmxbfjrlakswvyj/sql/new"
+        "https://loto-quant.vercel.app/historico"
       ],
-      "copyMap": [
-        ["Token do @BotFather (ex: 123456:ABC...)", "private.config -> chave 'telegram_token'"],
-        ["message.chat.id do getUpdates", "private.config -> chave 'telegram_chat_id'"]
-      ],
+      "copyMap": [],
       "steps": [
-        "1. Abra o Telegram e entre na conversa com @BotFather.",
-        "2. Envie /mybots, clique no bot do Loto Quant -> 'API Token' e copie o token (ou crie com /newbot se ainda não existir).",
-        "3. Abra a conversa direta com o seu bot no Telegram e clique em 'Iniciar' (/start), enviando qualquer mensagem (ex: 'oi').",
-        "4. No navegador, acesse https://api.telegram.org/botSEU_TOKEN/getUpdates e copie o número em message -> chat -> id.",
-        "5. No SQL Editor do Supabase, salve/confirme as chaves telegram_token e telegram_chat_id na tabela private.config.",
-        "6. Marque a tarefa na tela ou registre commit com [done:2.3]."
+        "1. Após a publicação do resultado oficial pela Caixa (e execução do loto-sync :05), abra a aba 'Histórico'.",
+        "2. Use o filtro por loteria para inspecionar o concurso recém-sorteado.",
+        "3. Confira a coluna 'Previsto × Saiu' apenas das indicações congeladas e verifique se houve faixa premiada.",
+        "4. Caso premiado, resgate na Caixa/app usando o comprovante da tarefa 2.2."
       ],
       "screenSpec": {
-        "url": "https://t.me/BotFather",
-        "caption": "Telegram @BotFather -> API Token e captura do chat_id via getUpdates",
-        "sidebar": ["Chats", "@BotFather", "Seu Bot LotoQuant", "Saved Messages"],
+        "url": "https://loto-quant.vercel.app/historico",
+        "caption": "Painel Loto Quant -> aba Histórico: filtro por loteria e Previsto × Saiu",
+        "sidebar": ["Carteira", "Histórico", "Placar", "Sistema"],
         "boxes": [
           {
-            "x": 22,
-            "y": 14,
-            "w": 72,
+            "x": 20,
+            "y": 16,
+            "w": 74,
             "h": 34,
-            "title": "@BotFather -> /mybots -> API Token",
+            "title": "Filtro por Loteria",
             "lines": [
-              "Use this token to access the HTTP API:",
-              "123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxx"
+              "[ Todas | Mega-Sena | Lotofácil | Quina | ... ]",
+              "Exibe apenas indicações ao_vivo congeladas antes do sorteio"
             ],
             "pin": "1",
             "tone": "accent"
           },
           {
-            "x": 22,
-            "y": 54,
-            "w": 72,
-            "h": 30,
-            "title": "Navegador -> api.telegram.org/bot<TOKEN>/getUpdates",
+            "x": 20,
+            "y": 56,
+            "w": 74,
+            "h": 28,
+            "title": "Conferência de Acertos & Prêmios",
             "lines": [
-              "\"chat\": { \"id\": 987654321, \"type\": \"private\" }",
-              "Copiar esse número para private.config (telegram_chat_id)"
+              "Dezenas sorteadas destacadas · status de premiação automático"
             ],
             "pin": "2",
             "tone": "ok"
@@ -482,435 +502,182 @@
       }
     },
     {
-      "code": "2.4",
-      "short": "Painel Vercel",
-      "title": "Conferir Painel Vercel (root web/, LOTO_ADMIN_TOKEN e deploy main)",
-      "phase": 2,
-      "laneIndex": 0,
-      "omShape": "rect",
-      "stakeholders": ["Bruno"],
-      "type": "Humana",
-      "track": "A",
-      "suggestedAgent": "Bruno (Painel Vercel)",
-      "worktreeCmd": "",
-      "dependsOn": ["2.2"],
-      "model": "Neon",
-      "claudeModel": "Haiku",
-      "reasoning": "Validar variáveis de ambiente e deploy automático do frontend Next.js 16 no plano Hobby (R$ 0).",
-      "tokensIn": 0,
-      "tokensOut": 0,
-      "saveFile": "",
-      "actionMin": 25,
-      "aiWaitMin": 0,
-      "costBrl": 0,
-      "isValidation": false,
-      "forceNewDay": false,
-      "prompt": "",
-      "openBefore": [
-        "https://vercel.com/dashboard"
-      ],
-      "copyMap": [
-        ["private.config -> admin_token (Supabase)", "Vercel -> Settings -> Environment Variables -> LOTO_ADMIN_TOKEN"],
-        ["Supabase Project URL + anon key", "Vercel -> NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY"]
-      ],
-      "steps": [
-        "1. Acesse o dashboard da Vercel e abra o projeto 'loto-quant'.",
-        "2. Clique na aba 'Settings' -> menu lateral 'General' e confirme que Root Directory está definido como 'web'.",
-        "3. No menu lateral, clique em 'Environment Variables' e confirme que LOTO_ADMIN_TOKEN tem exatamente o mesmo valor de admin_token em private.config (Production + Preview).",
-        "4. Verifique também as variáveis do Supabase (URL e chave anon) e confirme que não há service_role exposta em variáveis NEXT_PUBLIC_*.",
-        "5. Vá na aba 'Deployments', confira o último deploy de main com status 'Ready' e abra a URL pública para validar carregamento.",
-        "6. Marque na tela ou registre commit com [done:2.4]."
-      ],
-      "screenSpec": {
-        "url": "https://vercel.com/dashboard",
-        "caption": "Vercel -> Projeto loto-quant -> Settings -> Environment Variables",
-        "sidebar": ["Overview", "Deployments", "Settings -> General", "Settings -> Environment Variables", "Settings -> Git"],
-        "boxes": [
-          {
-            "x": 22,
-            "y": 14,
-            "w": 72,
-            "h": 30,
-            "title": "Settings -> General",
-            "lines": [
-              "Framework Preset: Next.js · Root Directory: web",
-              "Production Branch: main (Auto-deploy ligado · Hobby R$ 0)"
-            ],
-            "pin": "1",
-            "tone": "ok"
-          },
-          {
-            "x": 22,
-            "y": 50,
-            "w": 72,
-            "h": 34,
-            "title": "Settings -> Environment Variables",
-            "lines": [
-              "LOTO_ADMIN_TOKEN = •••••••• (igual a private.config.admin_token)",
-              "NEXT_PUBLIC_SUPABASE_URL + NEXT_PUBLIC_SUPABASE_ANON_KEY"
-            ],
-            "pin": "2",
-            "tone": "accent"
-          }
-        ]
-      },
-      "verification": {
-        "type": "any",
-        "rules": [
-          { "kind": "commit_tag", "tag": "[done:2.4]" }
-        ]
-      }
-    },
-    {
-      "code": "2.5",
-      "short": "Painel Apps Script",
-      "title": "Revisar Ponte Google Apps Script (Relay.gs na planilha Loto)",
-      "phase": 2,
-      "laneIndex": 0,
-      "omShape": "rect",
-      "stakeholders": ["Bruno"],
-      "type": "Humana",
-      "track": "B",
-      "suggestedAgent": "Bruno (Apps Script)",
-      "worktreeCmd": "",
-      "dependsOn": ["2.3"],
-      "model": "Neon",
-      "claudeModel": "Haiku",
-      "reasoning": "Manter a ponte Relay.gs sincronizada com o repositório e com a URL publicada corretamente em private.config.",
-      "tokensIn": 0,
-      "tokensOut": 0,
-      "saveFile": "",
-      "actionMin": 25,
-      "aiWaitMin": 0,
-      "costBrl": 0,
-      "isValidation": false,
-      "forceNewDay": false,
-      "prompt": "",
-      "openBefore": [
-        "https://docs.google.com/spreadsheets/",
-        "https://script.google.com/"
-      ],
-      "copyMap": [
-        ["relay/Relay.gs (repositório)", "Apps Script -> Editor -> Código.gs"],
-        ["URL do App da Web (/exec) + token", "private.config -> URL e token da ponte"]
-      ],
-      "steps": [
-        "1. Abra a planilha 'Loto' no Google Sheets e clique no menu superior 'Extensões' -> 'Apps Script'.",
-        "2. Compare o código do editor com o arquivo relay/Relay.gs do repositório e atualize se houver diferença.",
-        "3. No canto superior direito, clique em 'Implantar' -> 'Gerenciar implantações' e confirme que existe uma implantação ativa do tipo 'App da Web' (Executar como: Eu / Quem pode acessar: Qualquer pessoa).",
-        "4. Copie a URL terminada em /exec e confira se ela bate com o valor salvo em private.config no Supabase.",
-        "5. Teste no navegador se a ponte responde JSON (lembrando que 403 da Caixa é esperado desde 28/11 e aciona o espelho api.guidi.dev.br automaticamente).",
-        "6. Marque na tela ou registre commit com [done:2.5]."
-      ],
-      "screenSpec": {
-        "url": "https://script.google.com/",
-        "caption": "Google Apps Script (Planilha Loto) -> Implantar -> App da Web",
-        "sidebar": ["Visão geral", "Editor (Relay.gs)", "Acionadores", "Execuções", "Configurações"],
-        "boxes": [
-          {
-            "x": 22,
-            "y": 14,
-            "w": 72,
-            "h": 34,
-            "title": "Editor -> Relay.gs",
-            "lines": [
-              "Sincronizado com relay/Relay.gs do GitHub",
-              "Botão Salvar (Ctrl+S) -> Implantar -> Gerenciar implantações"
-            ],
-            "pin": "1",
-            "tone": "accent"
-          },
-          {
-            "x": 22,
-            "y": 54,
-            "w": 72,
-            "h": 30,
-            "title": "App da Web (Ativo · Custo R$ 0)",
-            "lines": [
-              "URL: https://script.google.com/macros/s/.../exec",
-              "Acesso: Qualquer pessoa (protegido pelo token em private.config)"
-            ],
-            "pin": "2",
-            "tone": "ok"
-          }
-        ]
-      },
-      "verification": {
-        "type": "any",
-        "rules": [
-          { "kind": "commit_tag", "tag": "[done:2.5]" }
-        ]
-      }
-    },
-    {
-      "code": "2.6",
-      "short": "Baseline SQL pré-11/12",
-      "title": "Versionar dump/baseline das migrações SQL anteriores a 11/12/2026",
-      "phase": 2,
-      "laneIndex": 1,
-      "omShape": "doc",
-      "stakeholders": ["Bruno"],
-      "type": "IA",
-      "track": "A",
-      "suggestedAgent": "Agente SQL",
-      "worktreeCmd": "git worktree add ../wt-baseline -b feat/sql-baseline",
-      "dependsOn": ["2.2"],
-      "model": "Carbon",
-      "claudeModel": "Sonnet",
-      "reasoning": "Fecha o débito técnico registrado em CLAUDE.md: hoje as migrações anteriores a 11/12/2026 só existem no banco em produção.",
-      "tokensIn": 28000,
-      "tokensOut": 9000,
-      "saveFile": "supabase/migrations/20261201000000_baseline_schema.sql",
-      "actionMin": 45,
-      "aiWaitMin": 20,
-      "costBrl": 0,
-      "isValidation": false,
-      "forceNewDay": false,
-      "prompt": "A partir do dump gerado na tarefa 2.2, crie supabase/migrations/20261201000000_baseline_schema.sql contendo todo o schema idempotente (public e private: tabelas modalidades, concursos, previsoes, ev_snapshots, execucoes, recomendacoes, carteira_plano, popularidade_modelo, hipoteses, views, MVs, RPCs e políticas RLS) sem nenhum segredo de private.config. Atualize CLAUDE.md removendo a pendência de dump.",
-      "openBefore": [],
-      "copyMap": [],
-      "steps": [],
-      "screenSpec": null,
-      "verification": {
-        "type": "all",
-        "rules": [
-          { "kind": "files_exist", "paths": ["supabase/migrations/20261201000000_baseline_schema.sql"] },
-          { "kind": "content_regex", "path": "supabase/migrations/20261201000000_baseline_schema.sql", "pattern": "CREATE TABLE", "flags": "i" }
-        ]
-      }
-    },
-    {
-      "code": "2.7",
-      "short": "CI Build + Teste Saúde",
-      "title": "Adicionar next build no CI e testes automatizados da cascata/saúde",
-      "phase": 2,
-      "laneIndex": 4,
-      "omShape": "rect",
-      "stakeholders": ["Bruno"],
-      "type": "IA",
-      "track": "B",
-      "suggestedAgent": "Agente CI/QA",
-      "worktreeCmd": "git worktree add ../wt-ci-qa -b feat/ci-build-saude",
-      "dependsOn": ["2.4", "2.5"],
-      "model": "Hydrogen",
-      "claudeModel": "Sonnet",
-      "reasoning": "Garante que o build completo do Next.js não quebre a Vercel e cobre em testes unitários a cascata gratuita (ponte -> guidi) e o alarme de 24h em saude.ts.",
-      "tokensIn": 26000,
-      "tokensOut": 6500,
-      "saveFile": "tests/saude_test.ts",
-      "actionMin": 45,
-      "aiWaitMin": 20,
-      "costBrl": 0,
-      "isValidation": false,
-      "forceNewDay": false,
-      "prompt": "1) Crie tests/saude_test.ts cobrindo: fallback de caixa.ts quando a ponte retorna 403 (aciona api.guidi.dev.br sem chamar Firecrawl quando firecrawl_key está vazia) e throttle de 24h do alarme de coleta parada em saude.ts. 2) Atualize .github/workflows/testes.yml para rodar tests/saude_test.ts e adicionar 'npm run build' no job painel (web/).",
-      "openBefore": [],
-      "copyMap": [],
-      "steps": [],
-      "screenSpec": null,
-      "verification": {
-        "type": "all",
-        "rules": [
-          { "kind": "files_exist", "paths": ["tests/saude_test.ts"] },
-          { "kind": "content_regex", "path": ".github/workflows/testes.yml", "pattern": "npm run build", "flags": "" }
-        ]
-      }
-    },
-    {
-      "code": "2.8",
-      "short": "Painel Contingência R$ 0",
-      "title": "Validar painel Firecrawl desligado (R$ 0) e toggle guidi_desligado",
-      "phase": 2,
-      "laneIndex": 0,
-      "omShape": "delay",
-      "stakeholders": ["Bruno"],
-      "type": "Humana",
-      "track": "main",
-      "suggestedAgent": "Bruno (Contingência)",
-      "worktreeCmd": "",
-      "dependsOn": ["2.6", "2.7"],
-      "model": "Neon",
-      "claudeModel": "Haiku",
-      "reasoning": "Portão de validação da Fase 2: garante custo R$ 0 (sem cobrança acidental no Firecrawl) e domínio do botão de emergência na coleta.",
-      "tokensIn": 0,
-      "tokensOut": 0,
-      "saveFile": "",
-      "actionMin": 20,
-      "aiWaitMin": 0,
-      "costBrl": 0,
-      "isValidation": true,
-      "forceNewDay": false,
-      "prompt": "",
-      "openBefore": [
-        "https://www.firecrawl.dev/app",
-        "https://supabase.com/dashboard/project/aykwddmxbfjrlakswvyj/sql/new"
-      ],
-      "copyMap": [
-        ["private.config -> firecrawl_key", "Manter vazia/removida para garantir R$ 0"],
-        ["private.config -> guidi_desligado", "Manter ausente/false (só ligar se espelho guidi falhar)"]
-      ],
-      "steps": [
-        "1. Caso tenha conta no Firecrawl, abra https://www.firecrawl.dev/app -> Billing e confirme que não há plano pago/cartão ativo.",
-        "2. No Supabase SQL Editor, confirme que firecrawl_key não está preenchida em private.config.",
-        "3. Confira na tabela execucoes os últimos registros de loto-sync e confirme fonte = 'guidi' ou 'ponte' com ok = true.",
-        "4. Confirme que o workflow testes.yml passou 100% verde no GitHub após o merge das tarefas 2.6 e 2.7.",
-        "5. Marque na tela ou registre commit com [done:2.8]."
-      ],
-      "screenSpec": {
-        "url": "https://www.firecrawl.dev/app",
-        "caption": "Firecrawl Dashboard (mantido inativo/R$ 0) + conferência de fonte em execucoes",
-        "sidebar": ["Overview", "API Keys", "Usage", "Billing"],
-        "boxes": [
-          {
-            "x": 22,
-            "y": 14,
-            "w": 72,
-            "h": 32,
-            "title": "Billing / Plan",
-            "lines": [
-              "Plano atual: Free / Inativo (R$ 0/mês)",
-              "Nenhuma cobrança recorrente habilitada"
-            ],
-            "pin": "1",
-            "tone": "ok"
-          },
-          {
-            "x": 22,
-            "y": 52,
-            "w": 72,
-            "h": 32,
-            "title": "Supabase -> execucoes (últimos syncs)",
-            "lines": [
-              "SELECT created_at, acao, ok, resumo FROM execucoes ORDER BY 1 DESC LIMIT 5;",
-              "Confirmar ok = true via api.guidi.dev.br"
-            ],
-            "pin": "2",
-            "tone": "accent"
-          }
-        ]
-      },
-      "verification": {
-        "type": "any",
-        "rules": [
-          { "kind": "commit_tag", "tag": "[done:2.8]" }
-        ]
-      }
-    },
-    {
       "code": "3.1",
-      "short": "Testes Mega da Virada",
-      "title": "Suíte de simulação da Mega da Virada (31/12/2026)",
-      "phase": 3,
-      "laneIndex": 1,
-      "omShape": "rect",
-      "stakeholders": ["Bruno"],
-      "type": "IA",
-      "track": "A",
-      "suggestedAgent": "Agente Virada",
-      "worktreeCmd": "git worktree add ../wt-virada -b feat/validacao-virada",
-      "dependsOn": ["2.8"],
-      "model": "Carbon",
-      "claudeModel": "Opus",
-      "reasoning": "Auditoria antecipada do concurso especial de 31/12/2026: não acumulação, razão 0,357 de 2025, EV conservador e congelamento às 8h.",
-      "tokensIn": 26000,
-      "tokensOut": 6500,
-      "saveFile": "tests/virada_test.ts",
-      "actionMin": 45,
-      "aiWaitMin": 20,
-      "costBrl": 0,
-      "isValidation": false,
-      "forceNewDay": true,
-      "prompt": "Crie tests/virada_test.ts validando ponta a ponta a regra da Mega da Virada (31/12/2026): ehVirada('megasena', '2026-12-31') === true, cálculo sem acumulação, razão prêmio/arrecadação 0.357, limite fator_vendas [1, 10], alocação de carteira semanal e congelamento às 08h do dia 31/12. Garanta que rode com deno test -A tests/virada_test.ts.",
-      "openBefore": [],
-      "copyMap": [],
-      "steps": [],
-      "screenSpec": null,
-      "verification": {
-        "type": "all",
-        "rules": [
-          { "kind": "files_exist", "paths": ["tests/virada_test.ts"] },
-          { "kind": "command_pass", "cmd": "deno test -A tests/virada_test.ts" }
-        ]
-      }
-    },
-    {
-      "code": "3.2",
-      "short": "Runbook Operacional",
-      "title": "Criar Runbook Operacional semanal e protocolo de contingência R$ 0",
-      "phase": 3,
-      "laneIndex": 2,
-      "omShape": "doc",
-      "stakeholders": ["Bruno"],
-      "type": "IA",
-      "track": "B",
-      "suggestedAgent": "Agente Runbook",
-      "worktreeCmd": "git worktree add ../wt-runbook -b docs/runbook-operacional",
-      "dependsOn": ["2.8"],
-      "model": "Hydrogen",
-      "claudeModel": "Sonnet",
-      "reasoning": "Manual enxuto de 1 página para operar o Loto Quant no dia a dia sem depender de memória.",
-      "tokensIn": 18000,
-      "tokensOut": 5000,
-      "saveFile": "docs/RUNBOOK.md",
-      "actionMin": 35,
-      "aiWaitMin": 15,
-      "costBrl": 0,
-      "isValidation": false,
-      "forceNewDay": false,
-      "prompt": "Crie docs/RUNBOOK.md direto ao ponto cobrindo: (1) rotina semanal (domingo calibração loto-calibrar-*, segunda 9h prova de vida no Telegram, congelamento 8h do dia do sorteio), (2) como auditar v_hipoteses e mv_retorno com régua exata, (3) como atualizar VERSAO em motor.ts sem tocar em previsões ao_vivo e (4) o que fazer se api.guidi.dev.br cair mantendo custo R$ 0.",
-      "openBefore": [],
-      "copyMap": [],
-      "steps": [],
-      "screenSpec": null,
-      "verification": {
-        "type": "all",
-        "rules": [
-          { "kind": "files_exist", "paths": ["docs/RUNBOOK.md"] }
-        ]
-      }
-    },
-    {
-      "code": "3.3",
-      "short": "Teste E2E & Telegram",
-      "title": "Validação E2E no Painel Loto Quant (/sistema) e disparo de alerta Telegram",
+      "short": "Calibração Domingo",
+      "title": "Auditar calibração semanal de domingo (anti-multidão e elasticidade)",
       "phase": 3,
       "laneIndex": 3,
       "omShape": "rect",
       "stakeholders": ["Bruno"],
       "type": "Humana",
+      "track": "A",
+      "suggestedAgent": "Bruno (Supabase)",
+      "worktreeCmd": "",
+      "dependsOn": ["2.3"],
+      "model": "Neon",
+      "claudeModel": "Haiku",
+      "reasoning": "Conferir se o modelo de popularidade (ridge) e a elasticidade de vendas atualizaram no domingo e se o anti-multidão está ligado/desligado pelo critério estatístico.",
+      "tokensIn": 0,
+      "tokensOut": 0,
+      "saveFile": "",
+      "actionMin": 10,
+      "aiWaitMin": 0,
+      "costBrl": 0,
+      "isValidation": false,
+      "forceNewDay": true,
+      "prompt": "",
+      "openBefore": [
+        "https://supabase.com/dashboard/project/aykwddmxbfjrlakswvyj/sql/new"
+      ],
+      "copyMap": [
+        ["SELECT modalidade, usar, t_oos, z_bolso, updated_at FROM popularidade_modelo ORDER BY modalidade;", "Supabase SQL Editor -> conferir anti-multidão"],
+        ["SELECT * FROM v_hipoteses;", "Supabase SQL Editor -> conferir hipóteses pré-registradas"]
+      ],
+      "steps": [
+        "1. No domingo à noite (ou segunda cedo), abra o SQL Editor do Supabase (projeto loto-quant).",
+        "2. Rode a consulta em popularidade_modelo e verifique se updated_at está com a data do domingo.",
+        "3. Confirme a regra de governança: usar = true somente quando t_oos >= 3 e z_bolso >= 1,64 (desliga se z_bolso <= -2).",
+        "4. Confira v_hipoteses para acompanhar hipóteses pré-registradas sendo testadas fora da amostra."
+      ],
+      "screenSpec": {
+        "url": "https://supabase.com/dashboard/project/aykwddmxbfjrlakswvyj/sql/new",
+        "caption": "Supabase -> SQL Editor: auditoria semanal de popularidade_modelo e v_hipoteses",
+        "sidebar": ["Table Editor", "SQL Editor", "Database", "Edge Functions"],
+        "boxes": [
+          {
+            "x": 20,
+            "y": 14,
+            "w": 74,
+            "h": 34,
+            "title": "popularidade_modelo (loto-calibrar-*)",
+            "lines": [
+              "Liga anti-multidão se t_oos >= 3 e z >= 1,64",
+              "Desliga automaticamente se teste de bolso z <= -2"
+            ],
+            "pin": "1",
+            "tone": "accent"
+          },
+          {
+            "x": 20,
+            "y": 54,
+            "w": 74,
+            "h": 30,
+            "title": "v_hipoteses (pré-registradas)",
+            "lines": [
+              "Acompanhamento out-of-sample sem data snooping"
+            ],
+            "pin": "2",
+            "tone": "ok"
+          }
+        ]
+      },
+      "verification": {
+        "type": "any",
+        "rules": [
+          { "kind": "commit_tag", "tag": "[done:3.1]" }
+        ]
+      }
+    },
+    {
+      "code": "3.2",
+      "short": "Prova de Vida (Seg 09h)",
+      "title": "Confirmar resumo semanal automático no Telegram (segunda 09h)",
+      "phase": 3,
+      "laneIndex": 2,
+      "omShape": "delay",
+      "stakeholders": ["Bruno"],
+      "type": "Humana",
+      "track": "B",
+      "suggestedAgent": "Bruno (Telegram)",
+      "worktreeCmd": "",
+      "dependsOn": ["2.3"],
+      "model": "Neon",
+      "claudeModel": "Haiku",
+      "reasoning": "Prova de vida semanal: se não chegou na segunda às 09h, significa que pg_cron ou o token do Telegram parou.",
+      "tokensIn": 0,
+      "tokensOut": 0,
+      "saveFile": "",
+      "actionMin": 5,
+      "aiWaitMin": 0,
+      "costBrl": 0,
+      "isValidation": false,
+      "forceNewDay": false,
+      "prompt": "",
+      "openBefore": [
+        "https://web.telegram.org/",
+        "https://loto-quant.vercel.app/sistema"
+      ],
+      "copyMap": [],
+      "steps": [
+        "1. Na segunda-feira após 09h, verifique no Telegram se chegou a mensagem de resumo semanal do bot Loto Quant.",
+        "2. Se chegou normal, o pipeline inteiro (pg_cron + Edge Function + Telegram) está saudável.",
+        "3. Se NÃO chegou, abra a aba 'Sistema' no painel e clique em 'Testar aviso' (RPC testar_aviso) para diagnosticar."
+      ],
+      "screenSpec": {
+        "url": "https://web.telegram.org/",
+        "caption": "Telegram -> Prova de vida toda segunda-feira às 09h",
+        "sidebar": ["Chats", "Bot Loto Quant"],
+        "boxes": [
+          {
+            "x": 22,
+            "y": 18,
+            "w": 72,
+            "h": 34,
+            "title": "Resumo Semanal (Segunda 09h)",
+            "lines": [
+              "Prova de vida automática: status da coleta, carteira e semana",
+              "Se não chegar -> rodar testar_aviso em /sistema"
+            ],
+            "pin": "1",
+            "tone": "ok"
+          }
+        ]
+      },
+      "verification": {
+        "type": "any",
+        "rules": [
+          { "kind": "commit_tag", "tag": "[done:3.2]" }
+        ]
+      }
+    },
+    {
+      "code": "3.3",
+      "short": "Auditoria Placar em R$",
+      "title": "Revisar Placar em R$ com régua exata e veredito estatístico (z ≥ 3)",
+      "phase": 3,
+      "laneIndex": 1,
+      "omShape": "doc",
+      "stakeholders": ["Bruno"],
+      "type": "Humana",
       "track": "main",
-      "suggestedAgent": "Bruno (Painel Web)",
+      "suggestedAgent": "Bruno (Auditoria)",
       "worktreeCmd": "",
       "dependsOn": ["3.1", "3.2"],
       "model": "Neon",
       "claudeModel": "Haiku",
-      "reasoning": "Aceite final em produção: confirmar preferências, carteira congelada, placar em R$ e chegada real da notificação no Telegram.",
+      "reasoning": "Avaliação semanal de performance real em R$ (mv_retorno / retorno_exato) sem ilusão de ruído amostral.",
       "tokensIn": 0,
       "tokensOut": 0,
       "saveFile": "",
-      "actionMin": 30,
+      "actionMin": 10,
       "aiWaitMin": 0,
       "costBrl": 0,
       "isValidation": true,
       "forceNewDay": false,
       "prompt": "",
       "openBefore": [
-        "https://vercel.com/dashboard",
-        "https://web.telegram.org/"
+        "https://loto-quant.vercel.app/placar"
       ],
-      "copyMap": [
-        ["LOTO_ADMIN_TOKEN", "Painel Loto Quant -> aba Sistema -> campo Token Admin"]
-      ],
+      "copyMap": [],
       "steps": [
-        "1. Abra a URL de produção do Loto Quant (via Vercel) e navegue pelas abas Carteira, Histórico e Placar para confirmar que os dados carregam sem erro.",
-        "2. Clique na aba 'Sistema', cole seu LOTO_ADMIN_TOKEN e salve as preferências da semana (orçamento da rodada, limiar mínimo 1,00 e objetivo 'ev').",
-        "3. Clique no botão de testar aviso (RPC testar_aviso) e verifique se a mensagem chega imediatamente no seu Telegram.",
-        "4. Volte à aba 'Carteira' e confirme que a recomendação respeita o limiar (ou mostra 'não apostar' quando ev_conservador < 1,00).",
-        "5. Marque a tarefa como concluída na tela ou faça commit com [done:3.3]."
+        "1. Abra a aba 'Placar' no painel Loto Quant.",
+        "2. Compare o retorno em R$ (régua exata: Σ P(faixa)×valor) de cada estratégia contra o grupo de controle aleatório.",
+        "3. Aplique a regra de ferro: só considere ganho real se o z-score atingir z >= 3 (correção para 9 modalidades × 7 estratégias).",
+        "4. Verifique também a curva de evolução acumulada (ao_vivo vs backtest)."
       ],
       "screenSpec": {
-        "url": "https://loto-quant.vercel.app/sistema",
-        "caption": "Painel Loto Quant -> aba Sistema: preferências + testar aviso no Telegram",
+        "url": "https://loto-quant.vercel.app/placar",
+        "caption": "Painel Loto Quant -> aba Placar: retorno em R$ com régua exata e z-score",
         "sidebar": ["Carteira", "Histórico", "Placar", "Sistema"],
         "boxes": [
           {
@@ -918,10 +685,10 @@
             "y": 14,
             "w": 74,
             "h": 34,
-            "title": "Preferências da Rodada (RPC salvar_preferencias)",
+            "title": "Placar em R$ (mv_retorno / retorno_exato)",
             "lines": [
-              "Token Admin: [ •••••••••••• ]",
-              "Orçamento semanal · Limiar EV: 1,00 · Objetivo: ev"
+              "Erro-padrão pela variância exata (sem ruído de bilhete controle)",
+              "Critério de aprovação: z >= 3"
             ],
             "pin": "1",
             "tone": "accent"
@@ -931,10 +698,9 @@
             "y": 54,
             "w": 74,
             "h": 30,
-            "title": "Avisos (RPC testar_aviso)",
+            "title": "Evolução ao_vivo vs Backtest",
             "lines": [
-              "[ Botão: Testar aviso ] -> conferir ping imediato no Telegram",
-              "Prova de vida automática toda segunda às 9h"
+              "Refresh diário automático (loto-retorno-exato-* às 06:05 UTC)"
             ],
             "pin": "2",
             "tone": "ok"
@@ -947,28 +713,222 @@
           { "kind": "commit_tag", "tag": "[done:3.3]" }
         ]
       }
+    },
+    {
+      "code": "4.1",
+      "short": "Contingência Coleta R$ 0",
+      "title": "Protocolo de contingência se api.guidi.dev.br ou Relay.gs falhar (R$ 0)",
+      "phase": 4,
+      "laneIndex": 3,
+      "omShape": "delay",
+      "stakeholders": ["Bruno"],
+      "type": "Humana",
+      "track": "A",
+      "suggestedAgent": "Bruno (Contingência)",
+      "worktreeCmd": "",
+      "dependsOn": ["3.3"],
+      "model": "Neon",
+      "claudeModel": "Haiku",
+      "reasoning": "Ação sob demanda quando chegar alarme de coleta parada no Telegram, mantendo a regra de custo zero.",
+      "tokensIn": 0,
+      "tokensOut": 0,
+      "saveFile": "",
+      "actionMin": 15,
+      "aiWaitMin": 0,
+      "costBrl": 0,
+      "isValidation": false,
+      "forceNewDay": true,
+      "prompt": "",
+      "openBefore": [
+        "https://supabase.com/dashboard/project/aykwddmxbfjrlakswvyj/sql/new",
+        "https://script.google.com/"
+      ],
+      "copyMap": [
+        ["SELECT created_at, acao, ok, resumo FROM execucoes WHERE ok = false ORDER BY 1 DESC LIMIT 10;", "Supabase SQL Editor -> diagnosticar erro"],
+        ["UPDATE private.config SET valor='true' WHERE chave='guidi_desligado';", "Só usar se api.guidi.dev.br estiver fora e a ponte voltar a responder"]
+      ],
+      "steps": [
+        "1. Só execute esta tarefa se receber o alarme de coleta parada (24h) no Telegram.",
+        "2. No Supabase SQL Editor, leia os últimos erros em execucoes (ok = false) para ver se o bloqueio veio da ponte (403) ou do espelho api.guidi.dev.br.",
+        "3. Se o Apps Script estiver desatualizado, abra a planilha Loto -> Extensões -> Apps Script e confira se o App da Web (/exec) está ativo.",
+        "4. Nunca preencha firecrawl_key paga sem decisão explícita; caso o espelho guidi esteja instável temporariamente, aguarde o próximo ciclo ou importe o concurso manualmente via ação 'importar'."
+      ],
+      "screenSpec": {
+        "url": "https://supabase.com/dashboard/project/aykwddmxbfjrlakswvyj/sql/new",
+        "caption": "Contingência Coleta R$ 0: diagnóstico em execucoes + toggle em private.config",
+        "sidebar": ["SQL Editor", "Edge Functions", "Apps Script (Relay.gs)"],
+        "boxes": [
+          {
+            "x": 20,
+            "y": 14,
+            "w": 74,
+            "h": 34,
+            "title": "Diagnóstico em execucoes",
+            "lines": [
+              "Checar motivo do erro: 403 Caixa / timeout guidi / JSON inválido",
+              "Manter firecrawl_key vazia (trava R$ 0)"
+            ],
+            "pin": "1",
+            "tone": "accent"
+          },
+          {
+            "x": 20,
+            "y": 54,
+            "w": 74,
+            "h": 30,
+            "title": "Recuperação Gratuita",
+            "lines": [
+              "Validar Relay.gs (/exec) ou acionar importar manual no concurso faltante"
+            ],
+            "pin": "2",
+            "tone": "ok"
+          }
+        ]
+      },
+      "verification": {
+        "type": "any",
+        "rules": [
+          { "kind": "commit_tag", "tag": "[done:4.1]" }
+        ]
+      }
+    },
+    {
+      "code": "4.2",
+      "short": "Nova Estratégia / VERSAO",
+      "title": "Fluxo seguro de evolução do motor (subir VERSAO + backfill sem tocar ao_vivo)",
+      "phase": 4,
+      "laneIndex": 4,
+      "omShape": "rect",
+      "stakeholders": ["Bruno"],
+      "type": "IA",
+      "track": "B",
+      "suggestedAgent": "Agente Motor",
+      "worktreeCmd": "git worktree add ../wt-estrategia -b feat/nova-estrategia",
+      "dependsOn": ["3.3"],
+      "model": "Carbon",
+      "claudeModel": "Opus",
+      "reasoning": "Procedimento padrão quando Bruno quiser testar uma nova hipótese estatística sem contaminar o histórico ao_vivo.",
+      "tokensIn": 30000,
+      "tokensOut": 7500,
+      "saveFile": "supabase/functions/loto/motor.ts",
+      "actionMin": 30,
+      "aiWaitMin": 15,
+      "costBrl": 0,
+      "isValidation": false,
+      "forceNewDay": false,
+      "prompt": "Em um git worktree isolado, adicione ou ajuste a estratégia solicitada em supabase/functions/loto/motor.ts (escolher + estrategiasDe), incremente VERSAO, garanta CPU < 2s por chamada, adicione teste em tests/ e valide com 'deno check supabase/functions/loto/index.ts && deno test -A tests/correcoes_test.ts && deno run -A tests/novo_test.ts'. Depois do deploy, forneça o SQL seguro para apagar apenas origem='backtest' da modalidade alterada (nunca origem='ao_vivo') para o loto-backfill recalcular em lotes de 1200.",
+      "openBefore": [],
+      "copyMap": [],
+      "steps": [],
+      "screenSpec": null,
+      "verification": {
+        "type": "all",
+        "rules": [
+          { "kind": "files_exist", "paths": ["supabase/functions/loto/motor.ts", ".github/workflows/testes.yml"] },
+          { "kind": "content_regex", "path": "supabase/functions/loto/motor.ts", "pattern": "export const VERSAO", "flags": "" }
+        ]
+      }
+    },
+    {
+      "code": "4.3",
+      "short": "Mega da Virada (31/12)",
+      "title": "Operação especial: Mega da Virada (31/12 — não acumula, freeze 08h)",
+      "phase": 4,
+      "laneIndex": 0,
+      "omShape": "rect",
+      "stakeholders": ["Bruno"],
+      "type": "Humana",
+      "track": "main",
+      "suggestedAgent": "Bruno (Virada 31/12)",
+      "worktreeCmd": "",
+      "dependsOn": ["4.1", "4.2"],
+      "model": "Neon",
+      "claudeModel": "Haiku",
+      "reasoning": "Checklist anual para o concurso especial de 31/12 onde o prêmio não acumula e o EV frequentemente supera o limiar 1,00.",
+      "tokensIn": 0,
+      "tokensOut": 0,
+      "saveFile": "",
+      "actionMin": 20,
+      "aiWaitMin": 0,
+      "costBrl": 0,
+      "isValidation": true,
+      "forceNewDay": false,
+      "prompt": "",
+      "openBefore": [
+        "https://loto-quant.vercel.app/",
+        "https://loto-quant.vercel.app/sistema",
+        "https://www.loteriasonline.caixa.gov.br/"
+      ],
+      "copyMap": [
+        ["Orçamento especial da Virada", "Painel -> aba Sistema -> pref_orcamento (antes das 07h50 de 31/12)"],
+        ["Bilhetes congelados Mega-Sena (31/12 08h)", "Loterias Caixa (antes do fechamento das apostas)"]
+      ],
+      "steps": [
+        "1. Na véspera (30/12), confira na aba 'Carteira' se o concurso 31/12 ativou a regra da Virada (ehVirada: não acumula, razão prêmio/arrecadação 0,357).",
+        "2. Se desejar orçamento específico para a Virada, ajuste em 'Sistema' até 07h50 do dia 31/12.",
+        "3. Às 08h05 de 31/12, abra a aba 'Carteira' já congelada e registre exatamente os bilhetes indicados nas Loterias Caixa (evite deixar para a tarde por filas/instabilidade do site da Caixa).",
+        "4. Após o sorteio da noite de 31/12, confira o resultado em 'Histórico' (Previsto × Saiu)."
+      ],
+      "screenSpec": {
+        "url": "https://loto-quant.vercel.app/",
+        "caption": "Operação Especial 31/12 — Mega da Virada (congelamento 08h)",
+        "sidebar": ["Carteira", "Histórico", "Placar", "Sistema"],
+        "boxes": [
+          {
+            "x": 20,
+            "y": 14,
+            "w": 74,
+            "h": 34,
+            "title": "Mega da Virada (31/12)",
+            "lines": [
+              "Regra ativa: não acumula · razão 0,357 · fator_vendas [1, 10]",
+              "Ajustar orçamento até 07h50 · Congela às 08h00"
+            ],
+            "pin": "1",
+            "tone": "accent"
+          },
+          {
+            "x": 20,
+            "y": 54,
+            "w": 74,
+            "h": 30,
+            "title": "Execução Antecipada (08h05)",
+            "lines": [
+              "Registrar bilhetes cedo para evitar sobrecarga no portal Caixa"
+            ],
+            "pin": "2",
+            "tone": "ok"
+          }
+        ]
+      },
+      "verification": {
+        "type": "any",
+        "rules": [
+          { "kind": "commit_tag", "tag": "[done:4.3]" }
+        ]
+      }
     }
   ],
   "decisions": [
     {
       "id": "D1",
-      "phase": 2,
-      "afterTask": "2.8",
-      "laneIndex": 0,
-      "title": "Coleta gratuita estável (guidi OK) e baseline SQL versionado?",
-      "yes": "Seguir para validação da Mega da Virada (31/12)",
-      "no": "Corrigir migração ou cascata de coleta",
-      "backTo": "2.6"
+      "phase": 1,
+      "afterTask": "1.2",
+      "laneIndex": 1,
+      "title": "Alguma loteria atingiu EV conservador ≥ 1,00 nesta semana?",
+      "yes": "Seguir para ajuste (07h50) e aposta congelada (Fase 2)",
+      "no": "Não apostar nesta rodada — aguardar próximo ciclo",
+      "backTo": "1.1"
     },
     {
       "id": "D2",
       "phase": 3,
       "afterTask": "3.3",
-      "laneIndex": 3,
-      "title": "Simulação da Virada aprovada e alerta Telegram recebido?",
-      "yes": "Operação validada em produção (R$ 0/mês)",
-      "no": "Revisar regra da Virada ou credencial Telegram",
-      "backTo": "3.1"
+      "laneIndex": 1,
+      "title": "Coleta OK, prova de vida recebida e placar em R$ auditado?",
+      "yes": "Operação semanal saudável (R$ 0/mês)",
+      "no": "Acionar contingência de coleta ou revisão do motor (Fase 4)",
+      "backTo": "4.1"
     }
   ]
 }
