@@ -1,6 +1,6 @@
 {
-  "updatedAt": "2026-12-15T05:56:25.328Z",
-  "headCommit": "97f42bd",
+  "updatedAt": "2026-12-15T05:58:22.872Z",
+  "headCommit": "2a4f216",
   "summary": {
     "total": 15,
     "autoDone": 5
@@ -32,7 +32,7 @@
     },
     "2.1": {
       "status": "done",
-      "detectedBy": "auto-git",
+      "detectedBy": "commit-tag",
       "commit": "97f42bd",
       "verifiedAt": "2026-12-15T05:56:25.328Z"
     },
