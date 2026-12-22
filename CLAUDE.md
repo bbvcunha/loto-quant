@@ -8,6 +8,10 @@
 - Desde 28/11/2026 a Caixa também bloqueia o Apps Script (403). Cascata em `caixa.ts#buscarCaixa`: ponte → espelho
   gratuito api.guidi.dev.br (repassa o JSON da Caixa; só IP do Brasil; desliga com `guidi_desligado`) → Firecrawl com saída
   no Brasil (`firecrawl_key`, pago, só resultados devidos e lacunas).
+- 22/12/2026: a API da própria Caixa devolve 500 para a Super Sete desde 30/11 (último e concurso específico), e o guidi
+  responde 429 depois de ~5 consultas seguidas. Entrou um segundo espelho grátis, loteriascaixa-api.herokuapp.com
+  (formato próprio, convertido em `caixa.ts#espelho2ParaCaixa`; desliga com `espelho2_desligado`), entre o guidi e o
+  Firecrawl. Depois de um 429 o guidi fica fora por 60 s. O `sync` consulta primeiro as loterias atrasadas e devidas.
 - Avisos: canal principal Telegram (`telegram_token` + `telegram_chat_id` em `private.config`). O ntfy.sh grátis conta por IP
   (compartilhado no Supabase) e devolve 429 mesmo com conta/token; só serve com plano pago. `avisar` tenta todos os canais.
 - Migrações versionadas em `supabase/migrations/` (as anteriores a 11/12/2026 só existem no banco: falta um dump).

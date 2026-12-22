@@ -49,8 +49,13 @@ async function sync() {
   const slugs = mods!.map((m: any) => m.slug);
   const { data: prox } = await sb.from("v_proximos").select("modalidade,proximo_concurso,data_proximo");
   const devidasAgora = new Set(devidas((prox ?? []) as Proximo[]).map((p) => p.modalidade));
+  const atrasadasAgora = new Set(atrasadas((prox ?? []) as Proximo[]).map((p) => p.modalidade));
+  // Os espelhos têm limite por rajada: quem está atrasado ou com resultado devido vai primeiro (antes, a Super Sete,
+  // última na ordem, nunca chegava a ser consultada).
+  const peso = (s: string) => (atrasadasAgora.has(s) ? 0 : devidasAgora.has(s) ? 1 : 2);
+  const fila = [...slugs].sort((a: string, b: string) => peso(a) - peso(b));
   // A ponte (gratuita) consulta as 9; a reserva paga (Firecrawl) só as que têm resultado devido.
-  const r = await buscarCaixa(c, slugs, slugs.filter((s: string) => devidasAgora.has(s)));
+  const r = await buscarCaixa(c, fila, fila.filter((s: string) => devidasAgora.has(s)));
   const novos: Concurso[] = [];
   const resumo: Record<string, unknown> = {};
   const falhas: string[] = [];

@@ -35,8 +35,10 @@ export async function relay(base: string, token: string, params: Record<string, 
 
 // ---------- Busca na Caixa com fontes em cascata ----------
 // A Caixa bloqueia IPs de nuvem. Ordem: (1) ponte Apps Script; (2) api.guidi.dev.br, espelho gratuito que repassa o JSON
-// da própria Caixa (aceita só IPs do Brasil; desligue com `guidi_desligado` em private.config); (3) Firecrawl com saída no
-// Brasil, pago, só para os caminhos em `reserva` e só se houver `firecrawl_key`. Cada resultado diz de qual fonte veio.
+// da própria Caixa (aceita só IPs do Brasil; desligue com `guidi_desligado` em private.config); (3) loteriascaixa-api,
+// segundo espelho gratuito com formato próprio, convertido para o da Caixa (desligue com `espelho2_desligado`); (4) Firecrawl
+// com saída no Brasil, pago, só para os caminhos em `reserva` e só se houver `firecrawl_key`. Cada resultado diz de qual
+// fonte veio. Desde 30/11/2026 a API da própria Caixa devolve 500 para a Super Sete: só o segundo espelho a tem.
 export type Resposta = { status: number; data?: any; fonte?: string; erro?: string };
 
 // `reserva`: caminhos que podem usar a fonte paga quando a ponte falhar (padrão: todos).
@@ -50,12 +52,23 @@ export async function buscarCaixa(cfg: Record<string, string>, paths: string[], 
     for (const p of paths) out[p] = { status: 0, fonte: "ponte", erro: String(e instanceof Error ? e.message : e) };
   }
   if (!cfg.guidi_desligado) {
-    // Espelho de terceiros: educado com o limite dele (no máximo 10 consultas por chamada).
+    // Espelho de terceiros: educado com o limite dele (no máximo 10 consultas por chamada). Depois de um 429 ele recusa
+    // o resto da rajada, então para de insistir nesta execução e deixa o resto para o próximo espelho.
     const lim = Math.max(0, Number(cfg.guidi_max_por_execucao ?? 10));
     for (const p of paths.filter((p) => out[p].status !== 200).slice(0, lim)) {
+      if (Date.now() < guidiPausadoAte) break;
       const r = await viaGuidi(p);
+      if (r.status === 429) guidiPausadoAte = Date.now() + 60_000;
       if (r.status === 200) out[p] = r;
       else out[p] = { ...out[p], erro: `${out[p].erro ?? "ponte " + out[p].status}; guidi ${r.status}${r.erro ? " " + r.erro : ""}` };
+    }
+  }
+  if (!cfg.espelho2_desligado) {
+    const lim = Math.max(0, Number(cfg.espelho2_max_por_execucao ?? 20));
+    for (const p of paths.filter((p) => out[p].status !== 200).slice(0, lim)) {
+      const r = await viaEspelho2(p);
+      if (r.status === 200) out[p] = r;
+      else out[p] = { ...out[p], erro: `${out[p].erro ?? "ponte " + out[p].status}; espelho2 ${r.status}${r.erro ? " " + r.erro : ""}` };
     }
   }
   const podeReserva = new Set(reserva ?? paths);
@@ -69,6 +82,56 @@ export async function buscarCaixa(cfg: Record<string, string>, paths: string[], 
     }
   }
   return out;
+}
+
+// Quando o guidi responde 429, ele fica fora até este instante (vale para as chamadas seguintes da mesma execução).
+let guidiPausadoAte = 0;
+
+// Segundo espelho gratuito (projeto aberto loteriascaixa-api). Formato próprio: convertido para o JSON da Caixa,
+// para `deApi` tratar igual às outras fontes.
+async function viaEspelho2(path: string): Promise<Resposta> {
+  const [slug, n] = path.split("/");
+  try {
+    const r = await fetch(`https://loteriascaixa-api.herokuapp.com/api/${slug}/${n ?? "latest"}`, {
+      headers: { accept: "application/json" }, signal: AbortSignal.timeout(15000),
+    });
+    if (!r.ok) return { status: r.status, fonte: "espelho2" };
+    const d = await r.json().catch(() => null);
+    const c = espelho2ParaCaixa(slug, d);
+    if (!c) return { status: 502, fonte: "espelho2", erro: "resposta sem resultado" };
+    if (n && Number(c.numero) !== Number(n)) return { status: 502, fonte: "espelho2", erro: `pediu ${n}, veio ${c.numero}` };
+    return { status: 200, data: c, fonte: "espelho2" };
+  } catch (e) {
+    return { status: 0, fonte: "espelho2", erro: String(e instanceof Error ? e.message : e).slice(0, 120) };
+  }
+}
+
+// Converte a resposta do loteriascaixa-api para os campos da API da Caixa que `deApi` lê.
+export function espelho2ParaCaixa(slug: string, d: any): Record<string, unknown> | null {
+  if (!d?.concurso || !Array.isArray(d.dezenas) || !d.dezenas.length || !d.data) return null;
+  if (d.loteria && d.loteria !== slug) return null;
+  // Dupla Sena: `dezenas` traz os dois sorteios em sequência (6 + 6), cada metade em ordem crescente.
+  const dupla = slug === "duplasena" && d.dezenas.length === 12;
+  return {
+    numero: d.concurso,
+    dataApuracao: d.data,
+    listaDezenas: dupla ? d.dezenas.slice(0, 6) : d.dezenas,
+    listaDezenasSegundoSorteio: dupla ? d.dezenas.slice(6) : null,
+    dezenasSorteadasOrdemSorteio: Array.isArray(d.dezenasOrdemSorteio) && d.dezenasOrdemSorteio.length ? d.dezenasOrdemSorteio : null,
+    trevosSorteados: Array.isArray(d.trevos) && d.trevos.length ? d.trevos : null,
+    nomeTimeCoracaoMesSorte: d.timeCoracao ?? d.mesSorte ?? null,
+    acumulado: typeof d.acumulou === "boolean" ? d.acumulou : null,
+    listaRateioPremio: Array.isArray(d.premiacoes)
+      ? d.premiacoes.map((p: any) => ({ descricaoFaixa: p.descricao, numeroDeGanhadores: p.ganhadores, valorPremio: p.valorPremio }))
+      : null,
+    valorEstimadoProximoConcurso: d.valorEstimadoProximoConcurso ?? null,
+    valorAcumuladoProximoConcurso: d.valorAcumuladoProximoConcurso ?? null,
+    dataProximoConcurso: d.dataProximoConcurso ?? null,
+    numeroConcursoProximo: d.proximoConcurso ?? null,
+    valorArrecadado: d.valorArrecadado ?? null,
+    valorAcumuladoConcursoEspecial: d.valorAcumuladoConcursoEspecial ?? null,
+    indicadorConcursoEspecial: typeof d.concursoEspecial === "boolean" ? (d.concursoEspecial ? 2 : 1) : null,
+  };
 }
 
 // Caminho "megasena" = último concurso; "megasena/3000" = concurso específico (mesmo formato da API da Caixa).

@@ -3,7 +3,7 @@ import { assert, assertAlmostEquals, assertEquals } from "jsr:@std/assert@1";
 import { planejar, semanaDe, type Candidata } from "../supabase/functions/loto/portfolio.ts";
 import { calcularEV, ehVirada } from "../supabase/functions/loto/ev.ts";
 import { agregarRetorno, esperadoAcaso } from "../supabase/functions/loto/retorno.ts";
-import { buscarCaixa, deApi } from "../supabase/functions/loto/caixa.ts";
+import { buscarCaixa, deApi, espelho2ParaCaixa } from "../supabase/functions/loto/caixa.ts";
 import { atrasadas, devidas } from "../supabase/functions/loto/saude.ts";
 import { amostra } from "../supabase/functions/loto/motor.ts";
 
@@ -119,12 +119,12 @@ Deno.test("cascata: ponte com 403 cai para o Firecrawl só nos caminhos permitid
     return Promise.resolve(new Response(JSON.stringify({ success: true, data: { rawHtml: JSON.stringify({ ...jsonCaixa, alvo }), metadata: { statusCode: 200 } } })));
   }) as typeof fetch;
   try {
-    const r = await buscarCaixa({ relay_url: "https://ponte.exemplo/exec", relay_token: "x", firecrawl_key: "k" }, ["megasena", "quina"], ["megasena"]);
+    const r = await buscarCaixa({ relay_url: "https://ponte.exemplo/exec", relay_token: "x", firecrawl_key: "k", espelho2_desligado: "1" }, ["megasena", "quina"], ["megasena"]);
     assertEquals(r.megasena.status, 200);
     assertEquals(r.megasena.fonte, "firecrawl");
     assertEquals(r.quina.status, 403);
     assertEquals(chamadas.filter((c) => c.includes("firecrawl")).length, 1);
-    const sem = await buscarCaixa({ relay_url: "https://ponte.exemplo/exec", relay_token: "x" }, ["megasena"]);
+    const sem = await buscarCaixa({ relay_url: "https://ponte.exemplo/exec", relay_token: "x", espelho2_desligado: "1" }, ["megasena"]);
     assertEquals(sem.megasena.status, 403); // sem chave, sem reserva
   } finally {
     globalThis.fetch = orig;
@@ -143,12 +143,12 @@ Deno.test("cascata: espelho guidi (grátis) vem antes do Firecrawl e é conferid
     return Promise.resolve(new Response(JSON.stringify({ success: true, data: { rawHtml: JSON.stringify({ ...jsonCaixa, numero: 3000 }), metadata: { statusCode: 200 } } })));
   }) as typeof fetch;
   try {
-    const r = await buscarCaixa({ relay_url: "https://ponte.exemplo/exec", relay_token: "x", firecrawl_key: "k" }, ["megasena", "megasena/3000"]);
+    const r = await buscarCaixa({ relay_url: "https://ponte.exemplo/exec", relay_token: "x", firecrawl_key: "k", espelho2_desligado: "1" }, ["megasena", "megasena/3000"]);
     assertEquals(r.megasena.fonte, "guidi");
     assertEquals(r.megasena.data.numero, 3097);
     assertEquals(r["megasena/3000"].fonte, "firecrawl"); // guidi devolveu outro concurso
     assertEquals(chamadas.filter((c) => c.includes("firecrawl")).length, 1);
-    const off = await buscarCaixa({ relay_url: "https://ponte.exemplo/exec", relay_token: "x", guidi_desligado: "1" }, ["megasena"]);
+    const off = await buscarCaixa({ relay_url: "https://ponte.exemplo/exec", relay_token: "x", guidi_desligado: "1", espelho2_desligado: "1" }, ["megasena"]);
     assertEquals(off.megasena.status, 0);
   } finally {
     globalThis.fetch = orig;
@@ -188,6 +188,82 @@ Deno.test("avisos: Telegram entrega mesmo quando o ntfy grátis devolve 429", as
     assert(tg.body.text.startsWith("Título\n\nCorpo"));
     assertEquals(await avisar({ pref_ntfy_topico: "t" }, "a", "b", []), false); // só ntfy com 429
     assert(!temCanal({ telegram_token: "123:abc" })); // sem chat_id não conta
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
+
+// Segundo espelho (loteriascaixa-api): formato próprio convertido para o da Caixa. Amostras reais de 22/12/2026,
+// comparadas com as mesmas linhas gravadas a partir da API da Caixa.
+Deno.test("espelho2: Dupla Sena separa os dois sorteios como a Caixa", () => {
+  const d = {
+    loteria: "duplasena", concurso: 3047, data: "21/12/2026", concursoEspecial: false,
+    dezenasOrdemSorteio: ["25", "32", "16", "34", "19", "38", "38", "32", "36", "09", "34", "15"],
+    dezenas: ["16", "19", "25", "32", "34", "38", "09", "15", "32", "34", "36", "38"], trevos: [], timeCoracao: null, mesSorte: null,
+    premiacoes: [{ descricao: "6 acertos", faixa: 1, ganhadores: 0, valorPremio: 0 }, { descricao: "5 acertos", faixa: 2, ganhadores: 15, valorPremio: 2897.89 }],
+    acumulou: true, proximoConcurso: 3048, dataProximoConcurso: "23/12/2026", valorArrecadado: 1489863.0,
+    valorAcumuladoConcursoEspecial: 1.27130697e7, valorAcumuladoProximoConcurso: 695953.14, valorEstimadoProximoConcurso: 850000.0,
+  };
+  const c = deApi("duplasena", espelho2ParaCaixa("duplasena", d), "teste");
+  assertEquals(c.concurso, 3047);
+  assertEquals(c.data, "2026-12-21");
+  assertEquals(c.dezenas, [16, 19, 25, 32, 34, 38]);
+  assertEquals(c.dezenas_2, [9, 15, 32, 34, 36, 38]);
+  assertEquals(c.dezenas_ordem, [25, 32, 16, 34, 19, 38, 38, 32, 36, 9, 34, 15]);
+  assertEquals(c.rateio?.[1], { label: "5 acertos", winners: 15, value: 2897.89 });
+  assertEquals(c.data_proximo, "2026-12-23");
+  assertEquals(c.concurso_proximo, 3048);
+  assertEquals(c.concurso_especial, false);
+  assertEquals(c.acumulado, true);
+});
+
+Deno.test("espelho2: +Milionária com trevos e Super Sete em ordem de coluna", () => {
+  const mm = deApi("maismilionaria", espelho2ParaCaixa("maismilionaria", {
+    loteria: "maismilionaria", concurso: 417, data: "18/12/2026", dezenasOrdemSorteio: ["33", "19", "32", "49", "39", "02", "01", "06"],
+    dezenas: ["02", "19", "32", "33", "39", "49"], trevos: ["1", "6"], premiacoes: [], acumulou: true,
+  }), "teste");
+  assertEquals(mm.dezenas, [2, 19, 32, 33, 39, 49]);
+  assertEquals(mm.trevos, [1, 6]);
+  assertEquals(mm.dezenas_ordem, [33, 19, 32, 49, 39, 2, 1, 6]);
+  const s7 = deApi("supersete", espelho2ParaCaixa("supersete", {
+    loteria: "supersete", concurso: 937, data: "21/12/2026", dezenasOrdemSorteio: ["2", "1", "2", "3", "7", "5", "3"],
+    dezenas: ["2", "1", "2", "3", "7", "5", "3"], trevos: [], premiacoes: [{ descricao: "7 acertos", faixa: 1, ganhadores: 0, valorPremio: 0 }],
+    acumulou: true, proximoConcurso: 938, dataProximoConcurso: "23/12/2026", valorEstimadoProximoConcurso: 1850000.0,
+  }), "teste");
+  assertEquals(s7.dezenas, [2, 1, 2, 3, 7, 5, 3]);
+  assertEquals(s7.concurso_proximo, 938);
+  assertEquals(s7.valor_estimado_proximo, 1850000);
+});
+
+Deno.test("espelho2: rejeita resposta vazia ou de outra loteria", () => {
+  assertEquals(espelho2ParaCaixa("supersete", null), null);
+  assertEquals(espelho2ParaCaixa("supersete", { loteria: "quina", concurso: 1, data: "01/01/2026", dezenas: ["1"] }), null);
+  assertEquals(espelho2ParaCaixa("supersete", { loteria: "supersete", concurso: 1, data: "01/01/2026", dezenas: [] }), null);
+});
+
+// Fica por último: o 429 do guidi pausa o espelho por 60 s no estado do módulo.
+Deno.test("cascata: depois de um 429 do guidi, o resto vai direto ao segundo espelho", async () => {
+  const orig = globalThis.fetch;
+  const chamadas: string[] = [];
+  globalThis.fetch = ((url: any) => {
+    const u = String(url);
+    chamadas.push(u);
+    if (u.startsWith("https://ponte")) return Promise.resolve(new Response(JSON.stringify({ results: {} })));
+    if (u.includes("guidi")) return Promise.resolve(new Response("calma", { status: 429 }));
+    if (u.endsWith("/api/supersete/latest")) {
+      return Promise.resolve(new Response(JSON.stringify({ loteria: "supersete", concurso: 937, data: "21/12/2026", dezenas: ["2", "1", "2", "3", "7", "5", "3"] })));
+    }
+    if (u.endsWith("/api/quina/latest")) {
+      return Promise.resolve(new Response(JSON.stringify({ loteria: "quina", concurso: 7192, data: "21/12/2026", dezenas: ["1", "2", "3", "4", "5"] })));
+    }
+    return Promise.resolve(new Response("x", { status: 500 }));
+  }) as typeof fetch;
+  try {
+    const r = await buscarCaixa({ relay_url: "https://ponte.exemplo/exec", relay_token: "x" }, ["supersete", "quina"]);
+    assertEquals(r.supersete.fonte, "espelho2");
+    assertEquals(r.supersete.data.numero, 937);
+    assertEquals(r.quina.fonte, "espelho2");
+    assertEquals(chamadas.filter((c) => c.includes("guidi")).length, 1); // não insiste depois do 429
   } finally {
     globalThis.fetch = orig;
   }
