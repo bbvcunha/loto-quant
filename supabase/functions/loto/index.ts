@@ -44,7 +44,10 @@ async function todos<T>(q: () => any, page = 1000): Promise<T[]> {
 // ---------- SYNC: últimos resultados + preenchimento de lacunas ----------
 // Retorna `_ok=false` quando alguma fonte falhou, para a execução não aparecer como sucesso.
 async function sync() {
+  const t0 = Date.now();
   const c = await cfg();
+  // Limite de tempo da coleta: a Edge Function tem 150 s de relógio; sobra folga para gravar e avisar.
+  const prazo = t0 + Math.max(10_000, Number(c.sync_orcamento_ms ?? 110_000));
   const { data: mods } = await sb.from("modalidades").select("slug").order("ordem");
   const slugs = mods!.map((m: any) => m.slug);
   const { data: prox } = await sb.from("v_proximos").select("modalidade,proximo_concurso,data_proximo");
@@ -55,7 +58,7 @@ async function sync() {
   const peso = (s: string) => (atrasadasAgora.has(s) ? 0 : devidasAgora.has(s) ? 1 : 2);
   const fila = [...slugs].sort((a: string, b: string) => peso(a) - peso(b));
   // A ponte (gratuita) consulta as 9; a reserva paga (Firecrawl) só as que têm resultado devido.
-  const r = await buscarCaixa(c, fila, fila.filter((s: string) => devidasAgora.has(s)));
+  const r = await buscarCaixa(c, fila, fila.filter((s: string) => devidasAgora.has(s)), prazo);
   const novos: Concurso[] = [];
   const resumo: Record<string, unknown> = {};
   const falhas: string[] = [];
@@ -72,8 +75,9 @@ async function sync() {
   await upsertConcursos(novos, true);
   let preenchidos = 0;
   for (let i = 0; i < Math.min(faltantes.length, 120); i += 40) {
+    if (Date.now() > prazo - 5000) break;
     const lote = faltantes.slice(i, i + 40);
-    const rr = await buscarCaixa(c, lote, lote.slice(0, 6));
+    const rr = await buscarCaixa(c, lote, lote.slice(0, 6), prazo);
     const linhas: Concurso[] = [];
     for (const p of lote) {
       const x = rr[p];
@@ -96,6 +100,7 @@ async function sync() {
     _ok: falhas.length === 0 && atras.length === 0,
     ultimos: resumo, falhas, atrasadas: atras.map((a) => a.modalidade), alarme,
     lacunas_preenchidas: preenchidos, lacunas_pendentes: Math.max(0, faltantes.length - preenchidos),
+    sem_tempo: Date.now() >= prazo - 2000,
   };
 }
 

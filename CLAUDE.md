@@ -12,6 +12,8 @@
   responde 429 depois de ~5 consultas seguidas. Entrou um segundo espelho grátis, loteriascaixa-api.herokuapp.com
   (formato próprio, convertido em `caixa.ts#espelho2ParaCaixa`; desliga com `espelho2_desligado`), entre o guidi e o
   Firecrawl. Depois de um 429 o guidi fica fora por 60 s. O `sync` consulta primeiro as loterias atrasadas e devidas.
+  O `sync` tem limite de tempo (`sync_orcamento_ms`, padrão 110 s): nenhuma consulta começa depois do prazo e o
+  tempo de espera de cada uma é cortado para caber nos 150 s da Edge Function.
 - Avisos: canal principal Telegram (`telegram_token` + `telegram_chat_id` em `private.config`). O ntfy.sh grátis conta por IP
   (compartilhado no Supabase) e devolve 429 mesmo com conta/token; só serve com plano pago. `avisar` tenta todos os canais.
 - Migrações versionadas em `supabase/migrations/` (as anteriores a 11/12/2026 só existem no banco: falta um dump).

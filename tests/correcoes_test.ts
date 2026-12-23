@@ -268,3 +268,20 @@ Deno.test("cascata: depois de um 429 do guidi, o resto vai direto ao segundo esp
     globalThis.fetch = orig;
   }
 });
+
+Deno.test("cascata: com o prazo quase no fim, nenhuma fonte nova é consultada", async () => {
+  const orig = globalThis.fetch;
+  const chamadas: string[] = [];
+  globalThis.fetch = ((url: any) => {
+    chamadas.push(String(url));
+    return Promise.resolve(new Response(JSON.stringify({ results: {} })));
+  }) as typeof fetch;
+  try {
+    const r = await buscarCaixa({ relay_url: "https://ponte.exemplo/exec", relay_token: "x", firecrawl_key: "k" }, ["supersete"], undefined, Date.now() + 500);
+    assertEquals(chamadas.length, 0);
+    assertEquals(r.supersete.status, 0);
+    assert(r.supersete.erro!.includes("sem tempo"), r.supersete.erro);
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
