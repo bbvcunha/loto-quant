@@ -50,6 +50,7 @@ const rateioMega = [{ label: "6 acertos", winners: 0, value: 0 }, { label: "5 ac
 
 Deno.test("Mega da Virada: prêmio não acumula, retorno do principal = 70% do prêmio / apostas", () => {
   assert(ehVirada("megasena", "2026-12-31") && !ehVirada("megasena", "2026-12-30") && !ehVirada("quina", "2026-12-31"));
+  assert(ehVirada("megasena", "2027-01-01") && !ehVirada("quina", "2027-01-01") && !ehVirada("megasena", "2027-01-02"));
   const ev = calcularEV(mega, 1.09e9, rateioMega, { virada: true });
   // 0,7 × razão prêmio/arrecadação (0,357) ≈ 0,25 por R$ 1 só no principal
   assertAlmostEquals(ev.ev_por_real!, 0.7 * 0.357, 1e-6);
@@ -284,4 +285,18 @@ Deno.test("cascata: com o prazo quase no fim, nenhuma fonte nova é consultada",
   } finally {
     globalThis.fetch = orig;
   }
+});
+
+Deno.test("Virada sorteada em 1º/01: prazo conta da véspera (apostas fecham em 31/12)", async () => {
+  const { prazoDe } = await import("../supabase/functions/loto/recomendar.ts");
+  assertEquals(prazoDe("2027-01-01", "megasena").toISOString(), "2026-12-31T11:00:00.000Z");
+  assertEquals(prazoDe("2027-01-01", "quina").toISOString(), "2027-01-01T11:00:00.000Z");
+  assertEquals(prazoDe("2026-12-31", "megasena").toISOString(), "2026-12-31T11:00:00.000Z");
+});
+
+Deno.test("Virada de R$ 1 bi em 1º/01 não vira oportunidade", () => {
+  const m = { slug: "megasena", tipo: "padrao", universo: 60, k_sorteio: 6, k_aposta: 6, preco: 6, p_jackpot: 1 / 50063860 };
+  const ev = calcularEV(m, 1e9, [{ label: "6 acertos", winners: 0, value: 0 }, { label: "5 acertos", winners: 30, value: 50000 }, { label: "4 acertos", winners: 2000, value: 1000 }],
+    { arrecadado: 36e6, virada: ehVirada("megasena", "2027-01-01") });
+  assert(ev.ev_conservador! < 0.5, `retorno ${ev.ev_conservador}`);
 });
