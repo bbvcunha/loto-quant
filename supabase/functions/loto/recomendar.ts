@@ -2,6 +2,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { gerarBilhetes, type Mod } from "./motor.ts";
 import { conferir } from "./premios.ts";
+import { ehVirada } from "./ev.ts";
 import { OBJETIVOS, pAlgumCarteira, pAlgumFormula, planejar, semanaDe, simularCobertura, type Candidata, type Objetivo } from "./portfolio.ts";
 import { agoraBRT, atrasadas, avisarUmaVez, type Proximo } from "./saude.ts";
 
@@ -78,7 +79,17 @@ async function avaliar(sb: SupabaseClient, cfg: Record<string, string>) {
 // Horário do sorteio (Brasília) e prazo de congelamento da indicação: 12h antes.
 const HORA_SORTEIO = 20;
 const ANTECEDENCIA_H = 12;
-const prazoDe = (data: string) => new Date(new Date(`${data}T${String(HORA_SORTEIO).padStart(2, "0")}:00:00-03:00`).getTime() - ANTECEDENCIA_H * 3600e3);
+// Virada sorteada em 1º/01: as apostas fecham às 22h de 31/12, então o prazo conta a partir da véspera.
+export const prazoDe = (data: string, slug = "") => {
+  const base = new Date(`${data}T${String(HORA_SORTEIO).padStart(2, "0")}:00:00-03:00`).getTime();
+  const vespera = ehVirada(slug, data) && data.endsWith("-01-01") ? 86400e3 : 0;
+  return new Date(base - vespera - ANTECEDENCIA_H * 3600e3);
+};
+const horaPrazo = (d: Date) => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", hourCycle: "h23" })
+    .formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.hour}h de ${p.day}/${p.month}`;
+};
 
 export async function recomendar(sb: SupabaseClient, cfg: Record<string, string>) {
   const avaliadas = await avaliar(sb, cfg);
@@ -111,7 +122,7 @@ export async function recomendar(sb: SupabaseClient, cfg: Record<string, string>
   const congeladas: string[] = [];
   for (const p of prox ?? []) {
     if (!p.data_proximo || atras.has(p.modalidade)) continue;
-    const prazo = prazoDe(p.data_proximo);
+    const prazo = prazoDe(p.data_proximo, p.modalidade);
     if (agora >= prazo.getTime()) { congeladas.push(`${p.modalidade}/${p.proximo_concurso}`); continue; }
     const m = mods!.find((x: any) => x.slug === p.modalidade);
     const { data: ev } = await sb.from("ev_snapshots").select("*")
@@ -179,7 +190,7 @@ export async function recomendar(sb: SupabaseClient, cfg: Record<string, string>
       atualizado_em: new Date().toISOString(),
     }, { onConflict: "modalidade,concurso_alvo" }).select("*").single();
     if (error) throw error;
-    abertas.push({ rec, m, p, evCons, nc, custoCart });
+    abertas.push({ rec, m, p, evCons, nc, custoCart, prazo });
     if (nc > 0) {
       linhasPlano.push({
         slug: m.slug, nome: m.nome, concurso: p.proximo_concurso, data_sorteio: p.data_proximo, n: nc, custo: custoCart,
@@ -211,13 +222,13 @@ export async function recomendar(sb: SupabaseClient, cfg: Record<string, string>
   // Aviso de oportunidade: uma vez por loteria indicada (só existe indicação com retorno >= limiar).
   // "Oportunidade" não é "aposta segura": a chance de acertar é a mesma de sempre; o que mudou é o valor em jogo.
   const avisos: string[] = [], falhasAviso: string[] = [];
-  for (const { rec, m, p, evCons, nc, custoCart } of abertas) {
+  for (const { rec, m, p, evCons, nc, custoCart, prazo } of abertas) {
     if (!(nc > 0) || evCons < minimo || rec.notificado_em) continue;
     const ok = await avisar(cfg, `Oportunidade: ${m.nome} ${p.proximo_concurso}`,
       `Sorteio ${dataBR(p.data_proximo)}. Prêmio estimado ${brl(Number(p.valor_estimado_proximo))}. ` +
       `Retorno esperado conservador: R$ ${evCons.toFixed(2).replace(".", ",")} por R$ 1 (seu limiar: R$ ${minimo.toFixed(2).replace(".", ",")}). ` +
       `Indicação: ${nc} bilhetes, ${brl(custoCart)}. A chance de ganhar continua mínima (1 em ${Math.round(1 / Number(m.p_jackpot)).toLocaleString("pt-BR")} por bilhete); ` +
-      `o que mudou é que o prêmio acumulado faz cada R$ 1 valer mais em média. Fecha às 8h do dia do sorteio.`,
+      `o que mudou é que o prêmio acumulado faz cada R$ 1 valer mais em média. Fecha às ${horaPrazo(prazo)}.`,
       ["dart", "moneybag"], 5);
     if (ok) { await sb.from("recomendacoes").update({ notificado_em: new Date().toISOString() }).eq("id", rec.id); avisos.push(m.slug); }
     else falhasAviso.push(m.slug);

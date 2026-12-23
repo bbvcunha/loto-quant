@@ -40,7 +40,10 @@ const liquido = (v: number) => (v > LIMITE_ISENCAO ? v * (1 - IR) : v);
 // Mega da Virada 2025: R$ 1,09 bi pagos no prêmio principal sobre R$ 3,05 bi arrecadados (fonte: Caixa/InfoMoney).
 // Usado para estimar o volume de apostas da Virada a partir do prêmio estimado.
 export const RAZAO_PREMIO_ARRECADACAO_VIRADA = 0.357;
-export const ehVirada = (slug: string, data: string | null | undefined) => slug === "megasena" && !!data && data.endsWith("-12-31");
+// A Virada costuma sair em 31/12; a de 2026 (concurso 3100) sai em 1º/01/2027 às 11h, com apostas até 22h de 31/12.
+// Não existe Mega-Sena comum em 1º de janeiro, então as duas datas marcam a Virada.
+export const ehVirada = (slug: string, data: string | null | undefined) =>
+  slug === "megasena" && !!data && (data.endsWith("-12-31") || data.endsWith("-01-01"));
 
 export type OpcoesEV = {
   fatorVendas?: number;
